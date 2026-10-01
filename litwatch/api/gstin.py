@@ -1,5 +1,10 @@
 # apps/litwatch/litwatch/api/gstin.py
 
+import base64
+import hashlib
+import json
+from datetime import datetime
+
 import frappe
 from frappe import _
 from frappe.utils import add_months, add_to_date, get_datetime, getdate, now_datetime, nowdate
@@ -42,9 +47,9 @@ def _pick(params, *keys):
 def _get_registration(gstin, ptype="write"):
 	if not gstin:
 		frappe.throw(_("gstin is required"))
-	if not frappe.db.exists("GST Registration", gstin):
-		frappe.throw(_("GST Registration {0} not found").format(gstin), frappe.DoesNotExistError)
-	reg = frappe.get_doc("GST Registration", gstin)
+	if not frappe.db.exists("GSTIN", gstin):
+		frappe.throw(_("GSTIN {0} not found. Add it to a Business first.").format(gstin), frappe.DoesNotExistError)
+	reg = frappe.get_doc("GSTIN", gstin)
 	if ptype:
 		reg.check_permission(ptype)
 	return reg
@@ -81,47 +86,52 @@ def _new_otp_request(gstin, otp_sent_to):
 # ---------------------------------------------------------------------------
 @frappe.whitelist(methods=["GET"])
 def get_gstin_connections():
-	registrations = frappe.get_all(
-		"GST Registration",
-		fields=["name", "city", "state", "client", "consent_status", "valid_until", "last_checked"],
+	"""Every GSTIN (GSTIN doctype) with its business, consent and notice count."""
+	gstins = frappe.get_all(
+		"GSTIN",
+		fields=["name", "city", "state", "business_id", "consent_status", "valid_until", "last_checked"],
 		order_by="modified desc",
 		limit_page_length=0,
 	)
-	if not registrations:
+	if not gstins:
 		return []
 
 	state_codes = dict(frappe.get_all("State", fields=["name", "state_code"], as_list=True))
-	client_codes = dict(frappe.get_all("Client", fields=["name", "client_code"], as_list=True))
+	business_names = {
+		str(k): v for k, v in frappe.get_all("Business", fields=["name", "business_name"], as_list=True)
+	}
+	notice_counts = dict(
+		frappe.db.sql(
+			"""SELECT gstin, COUNT(*) FROM `tabNotice`
+			WHERE IFNULL(gstin, '') != '' GROUP BY gstin"""
+		)
+	)
 
 	today = getdate(nowdate())
 	result = []
-	for reg in registrations:
-		if reg.client not in client_codes:
-			# Orphaned link: log it and skip the row instead of failing the whole list.
-			frappe.log_error(
-				title="GST Registration with missing Client",
-				message=f"GST Registration {reg.name} points to missing Client {reg.client}",
-			)
-			continue
-
-		consent = reg.consent_status or "inactive"
+	for g in gstins:
+		consent = g.consent_status or "inactive"
 		# Consent past its validity date is shown as expired even before a job updates it.
-		if consent == "active" and reg.valid_until and getdate(reg.valid_until) < today:
+		if consent == "active" and g.valid_until and getdate(g.valid_until) < today:
 			consent = "expired"
 
-		state = reg.state
+		state = g.state
+		business_id = str(g.business_id) if g.business_id else None
 		result.append(
 			{
-				"gstin": reg.name,
-				"code": state_codes.get(state) or (state[:2].upper() if state else ""),
-				"city": reg.city,
+				"gstin": g.name,
+				"code": state_codes.get(state) or (g.name[:2] if g.name else ""),
+				"city": g.city,
 				"state": state,
-				"client": client_codes.get(reg.client),
-				"clientKey": reg.client,
+				"businessId": business_id,
+				"businessName": business_names.get(business_id) if business_id else None,
+				# kept for the existing frontend shape
+				"client": business_names.get(business_id) if business_id else None,
+				"clientKey": business_id,
 				"consent": consent,
-				"validUntil": str(reg.valid_until) if reg.valid_until else None,
-				"lastChecked": _iso(reg.last_checked),
-				"notices": 0,  # Litigation Notice was removed
+				"validUntil": str(g.valid_until) if g.valid_until else None,
+				"lastChecked": _iso(g.last_checked),
+				"notices": notice_counts.get(g.name, 0),
 			}
 		)
 	return result
@@ -192,6 +202,7 @@ def verify_gstin_otp(gstin=None, otpRequestId=None, otp=None):
 		frappe.throw(_("Invalid OTP"))
 
 	reg.consent_status = "active"
+	reg.portal_otp = str(otp).strip()  # sent with notice API calls while the session lasts
 	reg.valid_until = add_months(nowdate(), 12)
 	reg.last_checked = now_datetime()
 	reg.save(ignore_permissions=True)
@@ -239,20 +250,147 @@ def _write_sync_log(gstin, seen, found, status, sync_run=None, error=None):
 	).insert(ignore_permissions=True)
 
 
-def _sync_one(reg, sync_run=None):
-	"""Pull notices for one registration and write GST Sync Log.
-	Returns {seen, found, status}.
+def _portal_date(value):
+	"""Portal dates are DD/MM/YYYY (or "NA"); return ISO or None."""
+	if not value or value == "NA":
+		return None
+	try:
+		return datetime.strptime(value, "%d/%m/%Y").date().isoformat()
+	except ValueError:
+		return None
 
-	Litigation Notice was removed, so portal notices are counted but not stored.
-	When the Adaequare integration is written, store them in the chosen doctype
-	here and count the new ones in `found`."""
-	portal_notices = gst_portal.fetch_notices(reg.name) or []
+
+def _business_id_for(reg):
+	"""Business ID of the GSTIN (GSTIN.business_id)."""
+	return str(reg.business_id) if reg.business_id else None
+
+
+def _save_portal_document(notice_name, meta, payload):
+	"""Decode the Base64 PDF, attach it to the Notice as a private file.
+	Returns (file_url, hash_ok) where hash_ok is None when the portal sent no hash."""
+	content = base64.b64decode(payload.get("data") or "")
+	if not content:
+		raise gst_portal.PortalError(_("Document {0} came back empty").format(meta.get("id")))
+	file_name = payload.get("doc_nam") or meta.get("docName") or f"{meta.get('id')}.pdf"
+	file_doc = frappe.get_doc(
+		{
+			"doctype": "File",
+			"file_name": file_name,
+			"attached_to_doctype": "Notice",
+			"attached_to_name": notice_name,
+			"is_private": 1,
+			"content": content,
+		}
+	).insert(ignore_permissions=True)
+	expected = (meta.get("hash") or "").lower()
+	hash_ok = None if not expected else hashlib.sha256(content).hexdigest() == expected
+	return file_doc.file_url, hash_ok
+
+
+def _import_portal_notice(reg, otp, item):
+	"""Fetch details and documents for one portal notice and store it as a Notice."""
+	ref_id = item["refId"]
+	details = gst_portal.get_notice_details(reg.name, reg.portal_user_id, ref_id, otp=otp) or {}
+
+	metadata = {
+		"source": "gst_portal",
+		"gstin": reg.name,
+		"refId": ref_id,
+		"arn": details.get("arn") or item.get("arn"),
+		"noticeType": details.get("noticeType"),
+		"alertCd": item.get("alertCd"),
+		"moduleCd": item.get("moduleCd"),
+		"dateOfIssue": details.get("dateOfIssue") or item.get("dateOfIssue"),
+		"dateOfIssueIso": _portal_date(details.get("dateOfIssue") or item.get("dateOfIssue")),
+		"dueDateOfReply": details.get("dueDateOfReply"),
+		"dueDateOfReplyIso": _portal_date(details.get("dueDateOfReply")),
+		"dateOfRespond": item.get("dateOfRespond"),
+		"taxPeriod": details.get("taxPeriod") or {},
+		"fetchedAt": now_datetime().isoformat(),
+	}
+
+	notice = frappe.get_doc(
+		{
+			"doctype": "Notice",
+			"naming_series": "DRC-.YYYY.-",
+			"client_id": frappe.session.user,
+			"business_id": _business_id_for(reg),
+			"gstin": reg.name,
+			"portal_ref_id": ref_id,
+			"portal_metadata": json.dumps(metadata),
+		}
+	)
+	notice.insert(ignore_permissions=True)
+
+	documents = []
+	for kind, entries in (("main", details.get("maindocs") or []), ("supporting", details.get("suppdocs") or [])):
+		for entry in entries:
+			meta = (entry or {}).get("dcupdtls") or {}
+			if not meta.get("id"):
+				continue
+			payload = gst_portal.download_document(reg.name, reg.portal_user_id, meta["id"], otp=otp) or {}
+			file_url, hash_ok = _save_portal_document(notice.name, meta, payload)
+			notice.append("document_files", {"file_name": file_url})
+			documents.append(
+				{
+					"kind": kind,
+					"documentId": meta.get("id"),
+					"docName": payload.get("doc_nam") or meta.get("docName"),
+					"docType": meta.get("ty"),
+					"contentType": payload.get("ct") or meta.get("ct"),
+					"hash": meta.get("hash"),
+					"hashVerified": hash_ok,
+					"fileUrl": file_url,
+				}
+			)
+
+	notice.document_identity = json.dumps({"refId": ref_id, "arn": metadata["arn"], "documents": documents})
+	notice.save(ignore_permissions=True)
+	return notice.name
+
+
+def _sync_one(reg, sync_run=None):
+	"""Pull notices for one registration from the GST portal, store the new ones
+	as Notice records (with their PDFs attached) and write GST Sync Log.
+	Returns {seen, found, status}."""
+	otp = reg.get_password("portal_otp", raise_exception=False) if reg.get("portal_otp") else None
+
+	try:
+		portal_notices = gst_portal.list_notices(reg.name, reg.portal_user_id, otp=otp) or []
+	except gst_portal.PortalOtpRequired:
+		# The portal session is over: the user must reconnect with a fresh OTP.
+		from frappe.utils.password import remove_encrypted_password
+
+		reg.db_set({"consent_status": "expired", "portal_otp": None}, update_modified=False)
+		remove_encrypted_password("GSTIN", reg.name, "portal_otp")
+		frappe.db.commit()
+		raise gst_portal.PortalError(
+			_("GST portal session for {0} has expired. Reconnect the GSTIN with a new OTP.").format(reg.name)
+		)
+
 	seen = len(portal_notices)
 	found = 0
+	errors = []
+	for item in portal_notices:
+		ref_id = item.get("refId")
+		if not ref_id or frappe.db.exists("Notice", {"portal_ref_id": ref_id}):
+			continue
+		frappe.db.savepoint("import_notice")
+		try:
+			_import_portal_notice(reg, otp, item)
+			found += 1
+		except (gst_portal.CallCapReached, gst_portal.PortalOtpRequired):
+			frappe.db.rollback(save_point="import_notice")
+			raise
+		except Exception as e:
+			frappe.db.rollback(save_point="import_notice")
+			errors.append(f"{ref_id}: {str(e)[:200]}")
+			frappe.log_error(title=f"GST notice import failed: {ref_id}", message=frappe.get_traceback())
 
+	status = "failed" if errors else "ok"
 	reg.db_set("last_checked", now_datetime(), update_modified=False)
-	_write_sync_log(reg.name, seen, found, "ok", sync_run=sync_run)
-	return {"seen": seen, "found": found, "status": "ok"}
+	_write_sync_log(reg.name, seen, found, status, sync_run=sync_run, error="\n".join(errors)[:1000] or None)
+	return {"seen": seen, "found": found, "status": status}
 
 
 # ---------------------------------------------------------------------------
@@ -264,7 +402,7 @@ def sync_gstin_notices(gstin=None):
 	reg = _get_registration(gstin)
 
 	if reg.consent_status != "active":
-		frappe.throw(_("GST Registration {0} has no active consent. Connect it first.").format(gstin))
+		frappe.throw(_("GSTIN {0} has no active consent. Connect it first.").format(gstin))
 
 	try:
 		result = _sync_one(reg)
@@ -287,7 +425,7 @@ def run_sync_job(gstin, run_id=None):
 		frappe.db.commit()
 
 	try:
-		reg = frappe.get_doc("GST Registration", gstin)
+		reg = frappe.get_doc("GSTIN", gstin)
 		if reg.consent_status != "active":
 			_write_sync_log(gstin, 0, 0, "skipped", sync_run=run_id, error="Consent not active")
 		else:
@@ -327,9 +465,9 @@ def run_all_gstin_sync():
 	gstins = [
 		g
 		for g in frappe.get_all(
-			"GST Registration", filters={"consent_status": "active"}, pluck="name", limit_page_length=0
+			"GSTIN", filters={"consent_status": "active"}, pluck="name", limit_page_length=0
 		)
-		if frappe.has_permission("GST Registration", "write", g)
+		if frappe.has_permission("GSTIN", "write", g)
 	]
 
 	run_id = f"RUN-{frappe.generate_hash(length=8).upper()}"
@@ -377,7 +515,13 @@ def get_sync_usage():
 
 	week_start = frappe.utils.add_days(today_d, -today_d.weekday())
 	week_end = frappe.utils.add_days(week_start, 6)
-	notices_this_week = 0  # Litigation Notice was removed
+	notices_this_week = frappe.db.count(
+		"Notice",
+		filters={
+			"portal_ref_id": ["is", "set"],
+			"creation": ["between", [f"{week_start} 00:00:00", f"{week_end} 23:59:59"]],
+		},
+	)
 
 	skipped_runs = frappe.db.count("GST Sync Log", filters={"status": "skipped"})
 
@@ -410,8 +554,8 @@ def get_sync_usage():
 def get_sync_log(gstin=None):
 	filters = {}
 	if gstin:
-		if not frappe.db.exists("GST Registration", gstin):
-			frappe.throw(_("GST Registration {0} not found").format(gstin), frappe.DoesNotExistError)
+		if not frappe.db.exists("GSTIN", gstin):
+			frappe.throw(_("GSTIN {0} not found").format(gstin), frappe.DoesNotExistError)
 		filters["gstin"] = gstin
 
 	rows = frappe.get_all(
