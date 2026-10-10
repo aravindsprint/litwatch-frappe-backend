@@ -106,9 +106,16 @@ def _dig(obj, dotted):
 	return obj
 
 
+def _unwrap(v):
+	"""AI-extracted values come as {"value": ..., "display_value": ..., "confidence": ...}."""
+	while isinstance(v, dict) and "value" in v:
+		v = v["value"]
+	return v
+
+
 def _first(row, keys):
 	for field, key in keys:
-		v = _dig(row["_j"].get(field), key)
+		v = _unwrap(_dig(row["_j"].get(field), key))
 		if v not in (None, "", [], {}):
 			return v
 	return None
@@ -121,19 +128,20 @@ def _date(value):
 		return value.date()
 	if isinstance(value, date):
 		return value
+	value = _unwrap(value)
+	if not isinstance(value, (str, int, float)):
+		return None
 	s = str(value).strip()[:10]
-	for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y", "%d.%m.%Y"):
+	for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y", "%d.%m.%Y", "%Y/%m/%d"):
 		try:
 			return datetime.strptime(s, fmt).date()
 		except ValueError:
 			pass
-	try:
-		return getdate(str(value))
-	except Exception:
-		return None
+	return None  # not a date we recognise (never raise: one bad value must not break the dashboard)
 
 
 def _amount(value):
+	value = _unwrap(value)
 	if value in (None, ""):
 		return 0.0
 	if isinstance(value, (int, float)):
@@ -151,6 +159,7 @@ def _amount(value):
 
 
 def _risk(value):
+	value = _unwrap(value)
 	if isinstance(value, dict):
 		value = value.get("level") or value.get("value")
 	s = str(value or "").strip().lower()
@@ -200,7 +209,8 @@ def _resolved_on(row):
 			text = " ".join(str(ev.get(k) or "") for k in ("event", "type", "status", "name")).lower()
 			if any(w in text for w in RESOLVED_WORDS):
 				return _date(ev.get("at") or ev.get("date") or ev.get("on")) or getdate(row["modified"])
-	status = str(_first(row, STATUS_KEYS) or "").lower()
+	status = str(_first(row, STATUS_KEYS) or "")
+	status = status.lower() if isinstance(status, str) else ""
 	if any(w in status for w in RESOLVED_WORDS):
 		return getdate(row["modified"])
 	if RESOLVED_ON_SUBMIT and row.get("docstatus") == 1:
