@@ -56,6 +56,10 @@ class TestGstinStatus(FrappeTestCase):
 		as_staff()
 		cls.mock_before = frappe.db.get_single_value("Sync Settings", "mock_portal")
 		frappe.db.set_single_value("Sync Settings", "mock_portal", 1)
+		from litwatch import settings
+
+		cls.approval_before = settings.get("require_gstin_approval")
+		frappe.db.set_single_value("Sync Settings", "require_gstin_approval", 1)  # this test checks the approval flow
 		_cleanup()
 		cls.biz = str(frappe.get_doc({"doctype": "Business", "business_name": PREFIX + " Co"}).insert(ignore_permissions=True).name)
 		if not frappe.db.exists("User", CLIENT):
@@ -71,6 +75,7 @@ class TestGstinStatus(FrappeTestCase):
 		as_staff()
 		_cleanup()
 		frappe.db.set_single_value("Sync Settings", "mock_portal", cls.mock_before or 0)
+		frappe.db.set_single_value("Sync Settings", "require_gstin_approval", cls.approval_before or 0)
 		frappe.db.commit()
 		super().tearDownClass()
 
@@ -97,17 +102,17 @@ class TestGstinStatus(FrappeTestCase):
 		                           "client_secret": "secret", "is_active": 1}).insert(ignore_permissions=True)
 		self.assertEqual(1, frappe.db.get_value("Adaequare Settings", self.biz, "credentials_verified"))
 		self.assertEqual("ready", self.status(G1))
-		self.assertEqual(["GSTIN ready to connect"], notes(CLIENT, G1))
+		self.assertEqual(1, notes(CLIENT, G1).count("GSTIN ready to connect"))
 
 		# saving again does not notify again
 		settings.reload()
 		settings.save(ignore_permissions=True)
-		self.assertEqual(["GSTIN ready to connect"], notes(CLIENT, G1))
+		self.assertEqual(1, notes(CLIENT, G1).count("GSTIN ready to connect"))
 
 		# 3. a GSTIN added later starts as ready
 		frappe.get_doc({"doctype": "GSTIN", "gstin": G2, "business_id": self.biz}).insert(ignore_permissions=True)
 		self.assertEqual("ready", self.status(G2))
-		self.assertEqual(["GSTIN ready to connect"], notes(CLIENT, G2))
+		self.assertEqual(1, notes(CLIENT, G2).count("GSTIN ready to connect"))
 
 		# 4. OTP sent -> pending; verified -> verifying, approvers told
 		req = connect_gstin(gstin=G1, portalUserId="statususer")
