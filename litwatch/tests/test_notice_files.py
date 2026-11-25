@@ -2,7 +2,7 @@
 import frappe
 from frappe.tests.utils import FrappeTestCase
 
-FNAME = "litwatch-attach-test.pdf"
+FNAME = "litwatch-attach-test.txt"  # not .pdf: Frappe checks real PDF content on upload
 
 
 def _cleanup():
@@ -25,7 +25,7 @@ class TestNoticeFiles(FrappeTestCase):
 	def _upload(self):
 		# like /api/method/upload_file without doctype / docname: attached to nothing
 		return frappe.get_doc({"doctype": "File", "file_name": FNAME, "is_private": 1,
-		                       "content": b"%PDF-1.4 test"}).insert(ignore_permissions=True)
+		                       "content": b"attach test"}).insert(ignore_permissions=True)
 
 	def _attached(self, notice):
 		return frappe.get_all("File", filters={"file_name": FNAME, "attached_to_doctype": "Notice",
@@ -44,3 +44,22 @@ class TestNoticeFiles(FrappeTestCase):
 
 		b.save()
 		self.assertEqual(1, len(self._attached(b.name)))  # idempotent
+
+	def test_api_save_keeps_document_files(self):
+		f = self._upload()
+		n = frappe.get_doc({"doctype": "Notice", "client_id": "Administrator", "business_id": "attach-test",
+		                    "document_files": [{"file_name": f.file_url}]}).insert()
+		# like the frontend saving a document request's upload with an empty / stale document_files list
+		n.reload()
+		n.document_files = []
+		n.analysis = frappe.as_json({"requests": [{"response": {"file_urls": [f.file_url]}}]})
+		n.save()
+		n.reload()
+		self.assertEqual([f.file_url], [r.file_name for r in n.document_files])
+
+		# deliberate removal
+		from litwatch.api.notices import remove_notice_document
+
+		remove_notice_document(notice=n.name, file_url=f.file_url)
+		n.reload()
+		self.assertEqual([], n.document_files)
