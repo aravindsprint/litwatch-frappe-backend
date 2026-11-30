@@ -37,7 +37,8 @@
   "demand_versions",
   "lifecycle_events",
   "gstin",
-  "portal_ref_id"
+  "portal_ref_id",
+  "notice_source"
  ],
  "fields": [
   {
@@ -207,12 +208,23 @@
    "read_only": 1,
    "in_list_view": 1,
    "description": "refId from the GST portal; used to skip notices already imported"
+  },
+  {
+   "fieldname": "notice_source",
+   "fieldtype": "Select",
+   "label": "Source",
+   "options": "Manual Upload\nGST Portal",
+   "default": "Manual Upload",
+   "read_only": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "description": "GST Portal = imported by the GST portal sync; Manual Upload = created by a user"
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-10-01 12:00:00.000000",
+ "modified": "2026-11-30 12:45:00.000000",
  "modified_by": "Administrator",
  "module": "Litwatch",
  "name": "Notice",

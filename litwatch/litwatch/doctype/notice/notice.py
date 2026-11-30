@@ -19,6 +19,8 @@ class Notice(Document):
 		from litwatch.notice_files import keep_document_files
 
 		keep_document_files(self)
+		# Only the GST portal sync sets portal_ref_id, so it decides the source (a client can't change it)
+		self.notice_source = "GST Portal" if self.portal_ref_id else "Manual Upload"
 
 	def on_update(self):
 		# PDFs in document_files must be attached to this Notice, or the AI Layer gets 403 on them
