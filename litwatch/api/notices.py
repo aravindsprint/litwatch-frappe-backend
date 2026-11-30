@@ -19,7 +19,7 @@ from frappe.utils import cint, getdate
 
 # Shown in the list view; everything else comes with full=1
 SUMMARY_FIELDS = [
-	"name", "business_id", "gstin", "portal_ref_id", "client_id",
+	"name", "business_id", "gstin", "portal_ref_id", "notice_source", "client_id",
 	"proceeding_stage", "proceeding_id", "originating_scn_reference",
 	"portal_metadata", "docstatus", "creation", "modified",
 ]
@@ -29,6 +29,10 @@ JSON_FIELDS = [
 	"document_contents", "artifacts", "review", "validation", "risk_mapping", "analysis",
 	"draft", "demand_versions", "lifecycle_events",
 ]
+# Notice.notice_source -> value in the API ("source")
+SOURCES = {"GST Portal": "gst_portal", "Manual Upload": "manual"}
+SOURCE_FILTER = {v: k for k, v in SOURCES.items()}
+
 SORTS = {
 	"newest": "creation desc",
 	"oldest": "creation asc",
@@ -66,6 +70,8 @@ def _shape(row, files):
 		"businessId": row.get("business_id"),
 		"gstin": row.get("gstin") or meta.get("gstin"),
 		"portalRefId": row.get("portal_ref_id") or meta.get("refId"),
+		# gst_portal = fetched by the GST portal sync, manual = uploaded by a user
+		"source": SOURCES.get(row.get("notice_source")) or ("gst_portal" if row.get("portal_ref_id") else "manual"),
 		"arn": meta.get("arn"),
 		"noticeType": meta.get("noticeType"),
 		"dateOfIssue": meta.get("dateOfIssueIso") or meta.get("dateOfIssue"),
@@ -84,7 +90,7 @@ def _shape(row, files):
 @frappe.whitelist(methods=["GET"])
 def get_client_notices(
 	client_key=None, gstin=None, proceeding_stage=None, from_date=None, to_date=None,
-	search=None, full=0, sort="newest", limit=50, start=0,
+	search=None, full=0, sort="newest", limit=50, start=0, source=None,
 ):
 	"""
 	All notices for a client (Business).
@@ -94,6 +100,7 @@ def get_client_notices(
 	  gstin             only this GSTIN of the business
 	  proceeding_stage  e.g. "Show Cause"
 	  from_date/to_date import date range, YYYY-MM-DD
+	  source            gst_portal | manual (only notices from that source)
 	  search            matches notice id, portal ref id, proceeding id or SCN reference
 	  full              1 = also return every JSON field (analysis, draft, demand, ...)
 	  sort              newest (default) | oldest | modified
@@ -131,6 +138,11 @@ def get_client_notices(
 		filters.append(["name", "in", visible or ["__none__"]])
 	if gstin and has("gstin"):
 		filters.append(["gstin", "=", gstin])
+	if source:
+		if source not in SOURCE_FILTER:
+			frappe.throw(_("source must be gst_portal or manual"))
+		if has("notice_source"):
+			filters.append(["notice_source", "=", SOURCE_FILTER[source]])
 	if proceeding_stage and has("proceeding_stage"):
 		filters.append(["proceeding_stage", "=", proceeding_stage])
 	if from_date:
