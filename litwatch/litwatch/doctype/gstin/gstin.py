@@ -33,9 +33,10 @@ class GSTIN(Document):
 		if self.consent_status and self.consent_status not in VALID_STATUSES:
 			frappe.throw(_("Invalid consent status: {0}").format(self.consent_status))
 		# inactive / ready follow the Business's Adaequare Settings (also for GSTINs added later)
-		from litwatch.gstin_status import auto_status
+		from litwatch.gstin_status import auto_status, ensure_valid_until
 
 		auto_status(self)
+		ensure_valid_until(self)
 
 	def on_update(self):
 		from litwatch.gstin_status import notify_status_change

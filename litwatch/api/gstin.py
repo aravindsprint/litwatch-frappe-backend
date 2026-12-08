@@ -93,7 +93,12 @@ def _mark_verifying(reg, otp=None):
 	(Sync Settings, default 30).
 	A GSTIN that is already active stays active (its connection was approved before)."""
 	from litwatch import settings
+	from litwatch.gstin_status import consent_lapsed
 
+	# An active consent past its Valid Until (or with none) has lapsed: the portal session being open
+	# does not renew it. It goes through approval again like an expired one.
+	if consent_lapsed(reg.consent_status, reg.valid_until):
+		reg.consent_status = "expired"
 	if reg.consent_status != "active":
 		if settings.flag("require_gstin_approval"):
 			reg.consent_status = "verifying"
@@ -124,6 +129,18 @@ def _activate(reg):
 	reg.save(ignore_permissions=True)
 
 
+def _lapsed(reg):
+	from litwatch.gstin_status import consent_lapsed
+
+	return consent_lapsed(reg.consent_status, reg.valid_until)
+
+
+def _consent(reg_or_row):
+	from litwatch.gstin_status import effective_consent
+
+	return effective_consent(reg_or_row.consent_status, reg_or_row.valid_until)
+
+
 def _check_can_connect(reg):
 	"""OTP requests need a GSP app for the Business, and none while an approval is waiting."""
 	status = reg.consent_status or "inactive"
@@ -150,7 +167,7 @@ def _check_can_connect(reg):
 
 def _connection_result(reg, otp_request_id=None, sent_to=None, otp_required=None):
 	out = {
-		"consent": reg.consent_status,
+		"consent": _consent(reg),
 		"validUntil": str(reg.valid_until) if reg.valid_until else None,
 	}
 	if otp_request_id is not None:
@@ -198,7 +215,7 @@ def get_gstin_otp_status(gstin=None):
 		frappe.db.commit()
 		reg.reload()
 	timer = _otp_timer(latest.name) if latest and latest.status == "pending" else {"expiresAt": _local(latest.expires_at) if latest else None, "expiresInSeconds": 0}
-	consent = reg.consent_status or "inactive"
+	consent = _consent(reg)
 	return {
 		"gstin": gstin,
 		"consent": consent,
@@ -273,10 +290,7 @@ def get_gstin_connections():
 	today = getdate(nowdate())
 	result = []
 	for g in gstins:
-		consent = g.consent_status or "inactive"
-		# Consent past its validity date is shown as expired even before a job updates it.
-		if consent == "active" and g.valid_until and getdate(g.valid_until) < today:
-			consent = "expired"
+		consent = _consent(g)  # active past Valid Until = expired, same as every other endpoint
 
 		state = g.state
 		business_id = str(g.business_id) if g.business_id else None
@@ -324,7 +338,7 @@ def connect_gstin(gstin=None, portalUserId=None):
 		_mark_verifying(reg)
 		otp_request_id = _new_otp_request(gstin, result["sent_to"], status="verified")
 	else:
-		if reg.consent_status != "active":
+		if reg.consent_status != "active" or _lapsed(reg):
 			reg.consent_status = "pending"
 		reg.save(ignore_permissions=True)
 		otp_request_id = _new_otp_request(gstin, result["sent_to"])
@@ -401,7 +415,7 @@ def resend_gstin_otp(gstin=None):
 		_mark_verifying(reg)
 		otp_request_id = _new_otp_request(gstin, result["sent_to"], status="verified")
 	else:
-		if reg.consent_status != "active":
+		if reg.consent_status != "active" or _lapsed(reg):
 			reg.consent_status = "pending"  # e.g. expired -> pending again
 			reg.save(ignore_permissions=True)
 		otp_request_id = _new_otp_request(gstin, result["sent_to"])
