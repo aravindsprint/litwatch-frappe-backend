@@ -16,6 +16,7 @@ from frappe import _
 
 from litwatch import scope
 from frappe.utils import get_datetime, now_datetime
+from litwatch.gstin_status import effective_consent
 
 # GST state codes (first two digits of a GSTIN)
 GST_STATES = {
@@ -131,7 +132,7 @@ def get_gstin_gsp_details(gstin=None):
 		"state": reg.state or GST_STATES.get(gstin[:2]),
 		"city": reg.city,
 		"portalUserId": reg.portal_user_id,
-		"consent": reg.consent_status or "inactive",
+		"consent": effective_consent(reg.consent_status, reg.valid_until),
 		"consentValidUntil": str(reg.valid_until) if reg.valid_until else None,
 		"lastChecked": _iso(reg.last_checked),
 		"gsp": gsp,
