@@ -26,6 +26,35 @@ from litwatch.notifications import approvers, gstin_recipients, notify
 AUTO = ("inactive", "ready")
 
 
+def consent_lapsed(status, valid_until, today=None):
+	"""An active consent whose Valid Until has passed (or was never set) has lapsed."""
+	from frappe.utils import getdate, nowdate
+
+	if status != "active":
+		return False
+	return not valid_until or getdate(valid_until) < getdate(today or nowdate())
+
+
+def effective_consent(status, valid_until, today=None):
+	"""The status every API reports: active past its Valid Until is expired, even before the daily job
+	saves it, so get_gstin_connections, get_gstin_otp_status and the rest never disagree."""
+	status = status or "inactive"
+	if status == "active" and valid_until and consent_lapsed(status, valid_until, today):
+		return "expired"
+	return status
+
+
+def ensure_valid_until(doc):
+	"""GSTIN.validate: a GSTIN that becomes active (any path, also a hand edit in the desk) with no
+	Valid Until, or one already past, gets a fresh one: today + consent_valid_days (default 30)."""
+	if doc.consent_status != "active" or not doc.has_value_changed("consent_status"):
+		return
+	if consent_lapsed("active", doc.valid_until):
+		from litwatch.api.gstin import consent_valid_until
+
+		doc.valid_until = consent_valid_until()
+
+
 def business_configured(business_id, exclude_settings=None):
 	"""True when the Business has active Adaequare Settings whose credentials were verified."""
 	if not business_id:

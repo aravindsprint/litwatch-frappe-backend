@@ -11,6 +11,7 @@ import frappe
 from frappe import _
 
 from litwatch import scope
+from litwatch.gstin_status import effective_consent
 
 GSTIN_RE = re.compile(r"[0-9]{2}[A-Z0-9]{13}")
 
@@ -226,7 +227,7 @@ def get_businesses():
 	gstins = frappe.get_all(
 		"GSTIN",
 		filters=gstin_filters or None,
-		fields=["name", "business_id", "state", "consent_status", "address", "portal_user_id"],
+		fields=["name", "business_id", "state", "consent_status", "valid_until", "address", "portal_user_id"],
 		limit_page_length=0,
 	)
 	users_by_gstin = _gstin_users([g.name for g in gstins])
@@ -236,7 +237,7 @@ def get_businesses():
 			{
 				"gstin": g.name,
 				"state": g.state,
-				"consent": g.consent_status or "inactive",
+				"consent": effective_consent(g.consent_status, g.valid_until),
 				"address": g.address or None,
 				"portalUserId": g.portal_user_id or None,
 				"users": users_by_gstin.get(g.name, []),

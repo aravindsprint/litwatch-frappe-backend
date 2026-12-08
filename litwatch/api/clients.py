@@ -12,6 +12,7 @@ from frappe.utils import add_months, get_first_day, get_last_day, getdate, nowda
 
 from litwatch import scope
 from litwatch.api.business import new_business, onboarding_stages
+from litwatch.gstin_status import effective_consent
 
 
 def _request_params():
@@ -89,12 +90,12 @@ def get_clients(gstUser=None):
 
 	gstins = frappe.get_all(
 		"GSTIN", filters={"name": scope.gstin_filter()} if scope.gstin_filter() else None,
-		fields=["name", "business_id", "state", "consent_status"], limit_page_length=0
+		fields=["name", "business_id", "state", "consent_status", "valid_until"], limit_page_length=0
 	)
 	regs_by_business = {}
 	for g in gstins:
 		regs_by_business.setdefault(str(g.business_id), []).append(
-			{"gstin": g.name, "state": g.state, "consent": g.consent_status or "inactive"}
+			{"gstin": g.name, "state": g.state, "consent": effective_consent(g.consent_status, g.valid_until)}
 		)
 
 	today = getdate(nowdate())
