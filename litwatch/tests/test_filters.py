@@ -63,3 +63,39 @@ class TestFilterApis(FrappeTestCase):
 		self.assertRaises(frappe.ValidationError, filters.get_filter_fys, scope="portfolio", source="orders")
 		self.assertRaises(frappe.ValidationError, filters.get_filter_gstins, scope="portfolio", source="notices")
 		self.assertRaises(frappe.ValidationError, filters.get_filter_fys, scope=None, source="notices")
+
+
+class TestSplitApis(FrappeTestCase):
+	def setUp(self):
+		frappe.set_user("Administrator")
+
+	def test_split_calls_match_generic(self):
+		from litwatch.api import filters as f
+
+		self.assertEqual(f.get_filter_businesses(source="notices"), f.get_notice_businesses())
+		self.assertEqual(f.get_filter_businesses(source="payments"), f.get_payment_businesses())
+		self.assertEqual(f.get_filter_fys(scope="portfolio", source="notices"), f.get_portfolio_notice_fys())
+		self.assertEqual(f.get_filter_fys(scope="portfolio", source="payments"), f.get_portfolio_payment_fys())
+		self.assertEqual(f.get_filter_notice_types(scope="portfolio", source="notices"), f.get_portfolio_notice_types())
+		self.assertEqual(f.get_filter_notice_types(scope="portfolio", source="payments"),
+		                 f.get_portfolio_payment_notice_types())
+
+	def test_client_calls_refuse_portfolio(self):
+		from litwatch.api import filters as f
+
+		for fn in (f.get_notice_gstins, f.get_notice_fys, f.get_notice_types,
+		           f.get_payment_gstins, f.get_payment_fys, f.get_payment_notice_types):
+			self.assertRaises(frappe.ValidationError, fn, client_key="portfolio")
+			self.assertRaises(frappe.ValidationError, fn, client_key=None)
+
+	def test_page_filters(self):
+		from litwatch.api import filters as f
+
+		out = f.get_page_filters(page="documents", scope="portfolio")
+		self.assertEqual("notices", out["source"])
+		self.assertEqual(f.get_portfolio_notice_fys(), out["fys"])
+		self.assertEqual(f.get_portfolio_notice_types(), out["notice_types"])
+		self.assertEqual(f.get_notice_businesses(), out["businesses"])
+		self.assertNotIn("gstins", out)
+		self.assertEqual("payments", f.get_page_filters(page="payment_register", scope="portfolio")["source"])
+		self.assertRaises(frappe.ValidationError, f.get_page_filters, page="orders", scope="portfolio")
