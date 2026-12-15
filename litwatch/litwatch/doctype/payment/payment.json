@@ -7,6 +7,7 @@
  "engine": "InnoDB",
  "field_order": [
   "notice",
+  "notice_type",
   "gstin",
   "payment_type",
   "fy",
@@ -35,6 +36,13 @@
    "fieldtype": "Data",
    "in_list_view": 1,
    "label": "Notice"
+  },
+  {
+   "fieldname": "notice_type",
+   "fieldtype": "Data",
+   "label": "Notice Type",
+   "read_only": 1,
+   "description": "Type of the linked notice (set automatically; see litwatch/notice_facts.py)"
   },
   {
    "fieldname": "gstin",
@@ -155,7 +163,7 @@
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-10-02 18:00:00.000000",
+ "modified": "2026-12-15 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "Litwatch",
  "name": "Payment",

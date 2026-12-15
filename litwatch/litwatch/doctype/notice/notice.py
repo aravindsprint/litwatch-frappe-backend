@@ -27,3 +27,7 @@ class Notice(Document):
 		from litwatch.notice_files import attach_notice_files
 
 		attach_notice_files(self)
+		# payments linked to this notice carry its type (Payment.notice_type)
+		from litwatch.notice_facts import sync_payment_notice_type
+
+		sync_payment_notice_type(self.name)
