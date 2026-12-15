@@ -106,7 +106,8 @@ def get_client_notices(
 	  sort              newest (default) | oldest | modified
 	  limit / start     paging (limit 0 = all)
 
-	Returns {"total": N, "notices": [...]}
+	Returns {"total": N, "notices": [...]}; each notice also carries client_key, fy, fys and
+	notice_type, worked out as the filter dropdowns count them (litwatch.api.filters).
 	"""
 	if not frappe.has_permission("Notice", "read"):
 		frappe.throw(_("Not permitted to read notices"), frappe.PermissionError)
@@ -183,9 +184,17 @@ def get_client_notices(
 		):
 			files.setdefault(f.parent, []).append(f.file_name)
 
+	from litwatch.notice_facts import facts_by_name
+
+	facts = facts_by_name([r.name for r in rows])
 	notices = []
 	for r in rows:
 		item = _shape(r, files)
+		# the same business / GSTIN / FY / type the filter dropdowns count (litwatch/notice_facts.py)
+		f = facts.get(r.name)
+		if f:
+			item.update({"client_key": f.client_key, "gstin": item["gstin"] or f.gstin, "fy": f.fy, "fys": f.fys,
+			             "notice_type": f.notice_type, "noticeType": item["noticeType"] or f.notice_type})
 		if cint(full):
 			item["data"] = {f: _parse(r.get(f)) for f in JSON_FIELDS if f in r}
 		notices.append(item)
