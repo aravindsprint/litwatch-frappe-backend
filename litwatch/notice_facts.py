@@ -31,22 +31,33 @@ FY_RE = re.compile(r"(\d{4})\s*[-–—/]\s*(\d{4}|\d{2})")
 MONTHS = {m: i for i, m in enumerate(
 	["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"], start=1)}
 
-# Notice columns read for the facts; JSON parts are cut out in SQL so big JSON (extracted text) is never loaded
-NOTICE_FACT_SQL = """
-	SELECT `tabNotice`.name, `tabNotice`.business_id, `tabNotice`.gstin,
-		`tabNotice`.portal_metadata,
-		JSON_EXTRACT(`tabNotice`.taxpayer, '$.gstin') AS tp_gstin,
-		JSON_EXTRACT(`tabNotice`.notice, '$.financial_years') AS fin_years,
-		JSON_EXTRACT(`tabNotice`.notice, '$.tax_periods[*].start_date') AS period_starts,
-		JSON_EXTRACT(`tabNotice`.proceeding_documents, '$[*].form_code') AS form_codes,
-		JSON_EXTRACT(`tabNotice`.document_identity, '$.notice_form') AS notice_form,
-		JSON_ARRAY(JSON_EXTRACT(`tabNotice`.notice, '$.type'), JSON_EXTRACT(`tabNotice`.notice, '$.notice_type'),
-			JSON_EXTRACT(`tabNotice`.document_identity, '$.type'), JSON_EXTRACT(`tabNotice`.notice, '$.form')) AS other_types,
-		(SELECT COUNT(*) FROM `tabNotice Document File` f
-			WHERE f.parenttype = 'Notice' AND f.parent = `tabNotice`.name) AS file_count
-	FROM `tabNotice`
-	WHERE {where}
-"""
+# Notice columns read for the facts; JSON parts are cut out in SQL so big JSON (extracted text) is never
+# loaded. A column a site does not have (proceeding_documents is a Custom Field on some sites) reads as NULL.
+NOTICE_FACT_COLUMNS = [
+	("portal_metadata", "`tabNotice`.portal_metadata", "portal_metadata"),
+	("taxpayer", "JSON_EXTRACT(`tabNotice`.taxpayer, '$.gstin')", "tp_gstin"),
+	("notice", "JSON_EXTRACT(`tabNotice`.notice, '$.financial_years')", "fin_years"),
+	("notice", "JSON_EXTRACT(`tabNotice`.notice, '$.tax_periods[*].start_date')", "period_starts"),
+	("proceeding_documents", "JSON_EXTRACT(`tabNotice`.proceeding_documents, '$[*].form_code')", "form_codes"),
+	("document_identity", "JSON_EXTRACT(`tabNotice`.document_identity, '$.notice_form')", "notice_form"),
+	("notice", "JSON_EXTRACT(`tabNotice`.notice, '$.type')", "type_1"),
+	("notice", "JSON_EXTRACT(`tabNotice`.notice, '$.notice_type')", "type_2"),
+	("document_identity", "JSON_EXTRACT(`tabNotice`.document_identity, '$.type')", "type_3"),
+	("notice", "JSON_EXTRACT(`tabNotice`.notice, '$.form')", "type_4"),
+]
+
+
+def _notice_fact_sql(where):
+	cols = []
+	for column, expr, alias in NOTICE_FACT_COLUMNS:
+		cols.append(f"{expr if frappe.db.has_column('Notice', column) else 'NULL'} AS {alias}")
+	return f"""
+		SELECT `tabNotice`.name, `tabNotice`.business_id, `tabNotice`.gstin, {", ".join(cols)},
+			(SELECT COUNT(*) FROM `tabNotice Document File` f
+				WHERE f.parenttype = 'Notice' AND f.parent = `tabNotice`.name) AS file_count
+		FROM `tabNotice`
+		WHERE {where or "1=1"}
+	"""
 
 
 def _load(value):
@@ -135,7 +146,8 @@ def notice_type(form_codes=None, notice_form=None, portal_meta=None, other_types
 		t = portal_meta.get("noticeType") or portal_meta.get("notice_type")
 		if t:
 			return str(t).strip()
-	others = _load(other_types)  # the Command Hub's other keys: notice.type / notice_type / form, document_identity.type
+	others = other_types if isinstance(other_types, list) else _load(other_types)
+	# the Command Hub's other keys: notice.type / notice_type / form, document_identity.type
 	for t in (others if isinstance(others, list) else []):
 		t = _value(t)
 		if t:
@@ -168,7 +180,8 @@ def notice_fact(row, owners):
 		gstin=gstin,
 		fy=fys[0] if fys else None,
 		fys=fys,
-		notice_type=notice_type(row.get("form_codes"), row.get("notice_form"), meta, row.get("other_types")),
+		notice_type=notice_type(row.get("form_codes"), row.get("notice_form"), meta,
+		                        [row.get(f"type_{i}") for i in range(1, 5)]),
 		has_documents=bool(row.get("file_count")),
 	)
 
@@ -176,7 +189,7 @@ def notice_fact(row, owners):
 def notice_facts(where="1=1", values=None, owners=None):
 	"""Facts of the Notices matching a SQL condition on `tabNotice`."""
 	owners = gstin_owners() if owners is None else owners
-	rows = frappe.db.sql(NOTICE_FACT_SQL.format(where=where or "1=1"), values or {}, as_dict=True)
+	rows = frappe.db.sql(_notice_fact_sql(where), values or {}, as_dict=True)
 	return [notice_fact(r, owners) for r in rows]
 
 
