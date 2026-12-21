@@ -17,10 +17,12 @@ concurrency:
 
 env:
   FRAPPE_DOCKER_REF: 632dc485163f444c053b75e0195b99503ad84b8b  # frappe_docker, pinned (2026-12-17)
-  FRAPPE_BRANCH: version-15
+  # Pinned to what production runs (frappe 755b5cb = v15.120.0, frappe_assistant_core 99deda4 = v3.0.0).
+  # frappe_assistant_core v3.4+ needs Node >= 22.12 to build its chat UI; raise NODE_VERSION before moving past v3.3.
+  FRAPPE_BRANCH: v15.120.0
   PYTHON_VERSION: "3.11"
   NODE_VERSION: "18"
-  ASSISTANT_CORE_BRANCH: main
+  ASSISTANT_CORE_BRANCH: v3.0.0
 
 jobs:
   build:
