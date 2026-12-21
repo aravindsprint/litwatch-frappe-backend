@@ -81,7 +81,9 @@ services:
 
   websocket:
     <<: *bench
-    command: [node, /home/frappe/frappe-bench/apps/frappe/socketio.js]
+    # Started directly: frappe_docker's pre-start check (check-backend.js) uses URL.parse, which Node 18 lacks.
+    entrypoint: [node, /home/frappe/frappe-bench/apps/frappe/socketio.js]
+    command: []
 
   queue-short:
     <<: *bench
