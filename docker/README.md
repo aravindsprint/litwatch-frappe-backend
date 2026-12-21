@@ -31,6 +31,7 @@ AI Layer ──> https://portal.litwatch.in (unchanged)
    ```bash
    mkdir -p ~/litwatch-docker && cd ~/litwatch-docker
    # copy compose.yaml, .env.example, merge_site_config.py, host-nginx.conf here (scp or git)
+   # (a compose.override.yaml from the rehearsal can be deleted: compose.yaml now has the websocket fix)
    cp .env.example .env && chmod 600 .env
    nano .env            # DB_ROOT_PASSWORD (openssl rand -hex 24), MARIADB_VERSION
    mariadb --version    # use the same major version in MARIADB_VERSION
