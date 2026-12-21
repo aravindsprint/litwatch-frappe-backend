@@ -1,0 +1,142 @@
+# LitWatch Frappe on Docker (one droplet). Host nginx keeps TLS for portal.litwatch.in and proxies to
+# 127.0.0.1:8080 (the frontend container). Settings come from .env next to this file (see .env.example).
+#   docker compose up -d                                   start / update
+#   docker compose exec backend bench --site $SITE_NAME migrate
+name: litwatch
+
+x-image: &image
+  image: ${IMAGE:?set IMAGE in .env}
+  pull_policy: missing
+
+x-bench: &bench
+  <<: *image
+  restart: unless-stopped
+  volumes:
+    - sites:/home/frappe/frappe-bench/sites
+    - logs:/home/frappe/frappe-bench/logs
+  environment:
+    FRAPPE_REDIS_CACHE: redis://redis-cache:6379
+    FRAPPE_REDIS_QUEUE: redis://redis-queue:6379
+  depends_on:
+    configurator:
+      condition: service_completed_successfully
+
+services:
+  configurator:
+    <<: *image
+    restart: "no"
+    volumes:
+      - sites:/home/frappe/frappe-bench/sites
+      - logs:/home/frappe/frappe-bench/logs
+    entrypoint: ["bash", "-ec"]
+    command:
+      - >
+        ls -1 apps > sites/apps.txt;
+        bench set-config -g db_host db;
+        bench set-config -gp db_port 3306;
+        bench set-config -g redis_cache "redis://redis-cache:6379";
+        bench set-config -g redis_queue "redis://redis-queue:6379";
+        bench set-config -g redis_socketio "redis://redis-queue:6379";
+        bench set-config -gp socketio_port 9000;
+        bench set-config -g webserver_host backend;
+        bench set-config -gp webserver_port 8000;
+    depends_on:
+      db:
+        condition: service_healthy
+      redis-cache:
+        condition: service_started
+      redis-queue:
+        condition: service_started
+
+  backend:
+    <<: *bench
+    environment:
+      FRAPPE_REDIS_CACHE: redis://redis-cache:6379
+      FRAPPE_REDIS_QUEUE: redis://redis-queue:6379
+      GUNICORN_WORKERS: ${GUNICORN_WORKERS:-2}
+      GUNICORN_THREADS: ${GUNICORN_THREADS:-4}
+      GUNICORN_TIMEOUT: "120"
+    networks: [default, ai]
+
+  frontend:
+    <<: *image
+    restart: unless-stopped
+    command: [nginx-entrypoint.sh]
+    stop_signal: SIGQUIT
+    volumes:
+      - sites:/home/frappe/frappe-bench/sites
+      - logs:/home/frappe/frappe-bench/logs
+    environment:
+      BACKEND: backend:8000
+      SOCKETIO: websocket:9000
+      FRAPPE_SITE_NAME_HEADER: ${SITE_NAME:?set SITE_NAME in .env}
+      UPSTREAM_REAL_IP_ADDRESS: 172.16.0.0/12
+      UPSTREAM_REAL_IP_HEADER: X-Forwarded-For
+      UPSTREAM_REAL_IP_RECURSIVE: "off"
+      PROXY_READ_TIMEOUT: "120"
+      CLIENT_MAX_BODY_SIZE: 50m
+    ports:
+      - "127.0.0.1:${HTTP_PORT:-8080}:8080"   # only the host nginx can reach it
+    depends_on: [backend, websocket]
+
+  websocket:
+    <<: *bench
+    command: [node, /home/frappe/frappe-bench/apps/frappe/socketio.js]
+
+  queue-short:
+    <<: *bench
+    command: [bench, worker, --queue, "short,default"]
+    networks: [default, ai]
+
+  queue-long:
+    <<: *bench
+    command: [bench, worker, --queue, "long,default,short"]
+    networks: [default, ai]
+
+  scheduler:
+    <<: *bench
+    command: [bench, schedule]
+    networks: [default, ai]
+
+  db:
+    image: mariadb:${MARIADB_VERSION:-10.11}
+    restart: unless-stopped
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --skip-character-set-client-handshake
+      - --skip-innodb-read-only-compressed
+      - --innodb-buffer-pool-size=${DB_BUFFER_POOL:-256M}
+    environment:
+      MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?set DB_ROOT_PASSWORD in .env}
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      start_period: 10s
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    volumes:
+      - db-data:/var/lib/mysql
+
+  redis-cache:
+    image: redis:6.2-alpine
+    restart: unless-stopped
+
+  redis-queue:
+    image: redis:6.2-alpine
+    restart: unless-stopped
+    volumes:
+      - redis-queue-data:/data
+
+volumes:
+  db-data:
+  redis-queue-data:
+  sites:
+  logs:
+
+networks:
+  default:
+  ai:
+    # the AI Layer's compose network (docker network ls); Frappe reaches it at http://litwatch-api:8000
+    external: true
+    name: ${AI_NETWORK:-litwatch-ai_default}
