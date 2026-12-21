@@ -1,5 +1,6 @@
-# LitWatch Frappe on Docker (one droplet). Host nginx keeps TLS for portal.litwatch.in and proxies to
-# 127.0.0.1:8080 (the frontend container). Settings come from .env next to this file (see .env.example).
+# LitWatch Frappe on Docker (one droplet). Everything runs in containers: the proxy container (Traefik)
+# is the only one with published ports (80 and 443) and gets the Let's Encrypt certificate itself; no nginx
+# or certbot on the host. Keep this file and .env in ~/frappe-bench on the server (see README.md).
 #   docker compose up -d                                   start / update
 #   docker compose exec backend bench --site $SITE_NAME migrate
 name: litwatch
@@ -75,9 +76,38 @@ services:
       UPSTREAM_REAL_IP_RECURSIVE: "off"
       PROXY_READ_TIMEOUT: "120"
       CLIENT_MAX_BODY_SIZE: 50m
-    ports:
-      - "127.0.0.1:${HTTP_PORT:-8080}:8080"   # only the host nginx can reach it
+    labels:
+      traefik.enable: "true"
+      traefik.http.routers.frontend.rule: Host(`${SITE_DOMAIN:?set SITE_DOMAIN in .env}`)
+      traefik.http.routers.frontend.entrypoints: websecure
+      traefik.http.routers.frontend.tls.certresolver: le
+      traefik.http.services.frontend.loadbalancer.server.port: "8080"
     depends_on: [backend, websocket]
+
+  proxy:
+    # The only container with published ports. Port 80 answers the Let's Encrypt check and redirects to 443.
+    image: traefik:v3.6   # v3.6+ works with Docker Engine 29 (older Traefik asks for an API version Docker 29 refuses)
+    restart: unless-stopped
+    command:
+      - --providers.docker=true
+      - --providers.docker.exposedbydefault=false
+      - --providers.docker.network=litwatch_default
+      - --entrypoints.web.address=:80
+      - --entrypoints.web.http.redirections.entrypoint.to=websecure
+      - --entrypoints.web.http.redirections.entrypoint.scheme=https
+      - --entrypoints.websecure.address=:443
+      - --entrypoints.websecure.transport.respondingTimeouts.readTimeout=120s
+      - --certificatesresolvers.le.acme.httpchallenge=true
+      - --certificatesresolvers.le.acme.httpchallenge.entrypoint=web
+      - --certificatesresolvers.le.acme.email=${LETSENCRYPT_EMAIL:?set LETSENCRYPT_EMAIL in .env}
+      - --certificatesresolvers.le.acme.storage=/letsencrypt/acme.json
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - letsencrypt:/letsencrypt
+    depends_on: [frontend]
 
   websocket:
     <<: *bench
@@ -131,6 +161,7 @@ services:
       - redis-queue-data:/data
 
 volumes:
+  letsencrypt:
   db-data:
   redis-queue-data:
   sites:

@@ -3,10 +3,10 @@
 #   - bench backup --with-files inside the backend container
 #   - copies the new set to ~/litwatch-backups/<YYYYmmdd_HHMM>/ on the host, keeps KEEP_DAYS days
 #   - copies it off the droplet with rclone to the remote "offsite" (if configured), keeps OFFSITE_KEEP_DAYS days there
-# Cron (user frappe): 30 2 * * * /home/frappe/litwatch-docker/backup.sh >> /home/frappe/litwatch-backups/backup.log 2>&1
+# Cron (user frappe): 30 2 * * * /home/frappe/frappe-bench/backup.sh >> /home/frappe/litwatch-backups/backup.log 2>&1
 set -euo pipefail
 
-COMPOSE_DIR=/home/frappe/litwatch-docker
+COMPOSE_DIR=$(dirname "$(readlink -f "$0")")   # the folder with compose.yaml and .env (this script sits there)
 SITE=dev.litwatch.com
 DEST=/home/frappe/litwatch-backups
 KEEP_DAYS=7
