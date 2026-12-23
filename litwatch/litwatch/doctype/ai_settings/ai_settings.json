@@ -10,7 +10,10 @@
   "draft_automatically",
   "case_law_in_drafts",
   "learn_from_filed_replies",
-  "replies_indexed"
+  "replies_indexed",
+  "ai_credits_section",
+  "default_credits",
+  "credit_rates"
  ],
  "fields": [
   {
@@ -40,13 +43,31 @@
    "fieldname": "replies_indexed",
    "fieldtype": "Int",
    "label": "Replies Indexed"
+  },
+  {
+   "fieldname": "ai_credits_section",
+   "fieldtype": "Section Break",
+   "label": "AI credits",
+   "description": "Credits counted for each AI action (AI Usage Log). The first matching path prefix wins; failed calls count 0."
+  },
+  {
+   "fieldname": "default_credits",
+   "fieldtype": "Float",
+   "label": "Credits for other AI paths",
+   "default": "1"
+  },
+  {
+   "fieldname": "credit_rates",
+   "fieldtype": "Table",
+   "label": "Credit rates",
+   "options": "AI Credit Rate"
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-09-09 11:01:34.831362",
+ "modified": "2026-12-23 20:30:00.000000",
  "modified_by": "Administrator",
  "module": "Litwatch",
  "name": "AI Settings",

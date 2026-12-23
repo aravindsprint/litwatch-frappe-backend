@@ -17,6 +17,10 @@ and returns the AI Layer's answer. Port 8001 never has to be exposed to the inte
 Response: the AI Layer's JSON as "message" (HTTP status passed through), its text as
 {"text": ...}, or a file (PDF, image) as a download.
 
+Every call is written to the AI Usage Log with its action and credits (litwatch/usage.py,
+rates in AI Settings > Credit rates); X-Request-Id lets the AI Layer add model and tokens to that row
+(litwatch.api.usage.record_ai_usage).
+
 Forwarded headers: X-Frappe-User (session user), X-LitWatch-GST-User and X-LitWatch-Businesses
 (when the request is scoped to a GST User, see litwatch/scope.py), X-Request-Id, and
 X-AI-Layer-Secret when ai_layer_secret is set, so the AI Layer can trust the call.
@@ -30,12 +34,13 @@ site_config.json (all optional):
 
 import json
 import re
+import time
 
 import frappe
 import requests
 from frappe import _
 
-from litwatch import scope
+from litwatch import scope, usage
 
 METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE")
 DEFAULT_URL = "http://127.0.0.1:8001"
@@ -147,14 +152,27 @@ def proxy(path=None, method=None, payload=None, query=None):
 	base = str(_conf("ai_layer_url", DEFAULT_URL)).rstrip("/")
 	url = f"{base}/{path}"
 	timeout = float(_conf("ai_layer_timeout", DEFAULT_TIMEOUT))
+	headers = _headers()
+	started = time.monotonic()
+
+	def track(status, http_status=None, error=None):
+		# one AI Usage Log row per call, with its credits (litwatch/usage.py)
+		usage.record_ai(path, method, status, http_status=http_status,
+		                duration_ms=int((time.monotonic() - started) * 1000), payload=payload, query=query,
+		                request_id=headers.get("X-Request-Id"), error=error)
+
 	try:
-		resp = requests.request(method, url, params=params or None, json=json_body, headers=_headers(), timeout=timeout)
+		resp = requests.request(method, url, params=params or None, json=json_body, headers=headers, timeout=timeout)
 	except requests.Timeout:
+		track("Timeout", 504, f"took longer than {int(timeout)} s")
 		_fail(_("The AI service took longer than {0} seconds").format(int(timeout)), 504, _("AI timeout"))
 	except requests.RequestException as e:
+		track("Unreachable", 502, str(e)[:500])
 		frappe.log_error(title="LitWatch AI Layer unreachable", message=f"{method} {url}\n{e}")
 		_fail(_("The AI service is not reachable right now. Try again in a moment."), 502, _("AI unavailable"))
 
+	track("Success" if resp.status_code < 400 else "Failed", resp.status_code,
+	      None if resp.status_code < 400 else (resp.text or "")[:500])
 	return _relay(resp, path)
 
 
