@@ -318,7 +318,12 @@ doc_events = {
 	},
 }
 
+# Usage tracking: one API Call Log row per LitWatch API call (litwatch/usage.py)
+before_request = ["litwatch.usage.before_request"]
+after_request = ["litwatch.usage.after_request"]
+
 scheduler_events = {
+	"daily": ["litwatch.usage.delete_old_api_calls"],
 	"cron": {
 		# 08:30 every day (system time zone): deadlines, consent expiry, morning digest
 		"30 8 * * *": ["litwatch.notification_jobs.run_daily"],

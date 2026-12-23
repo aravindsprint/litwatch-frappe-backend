@@ -1,0 +1,49 @@
+{
+ "actions": [],
+ "creation": "2026-12-23 20:30:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "path_prefix",
+  "action",
+  "credits"
+ ],
+ "fields": [
+  {
+   "fieldname": "path_prefix",
+   "fieldtype": "Data",
+   "label": "AI Layer Path Prefix",
+   "in_list_view": 1,
+   "reqd": 1,
+   "columns": 4
+  },
+  {
+   "fieldname": "action",
+   "fieldtype": "Data",
+   "label": "Action",
+   "in_list_view": 1,
+   "reqd": 1,
+   "columns": 3
+  },
+  {
+   "fieldname": "credits",
+   "fieldtype": "Float",
+   "label": "Credits",
+   "in_list_view": 1,
+   "columns": 2
+  }
+ ],
+ "links": [],
+ "modified": "2026-12-23 20:30:00.000000",
+ "modified_by": "Administrator",
+ "module": "Litwatch",
+ "name": "AI Credit Rate",
+ "owner": "Administrator",
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "istable": 1,
+ "permissions": []
+}

@@ -24,12 +24,15 @@ without credentials.
 
 import base64
 import json
+import time
 
 import frappe
 import requests
 from frappe import _
 from frappe.utils import add_to_date, cint, get_datetime, now_datetime, nowdate
 from frappe.utils.password import set_encrypted_password
+
+from litwatch import usage
 
 MOCK_OTP = "123456"
 TIMEOUT = 60
@@ -239,6 +242,7 @@ def _get_token(settings, force=False):
 				return token
 
 	_check_cap()
+	started = time.monotonic()
 	resp = requests.post(
 		f"{_base_url(settings)}/gsp/authenticate",
 		params={"grant_type": "token"},
@@ -252,6 +256,7 @@ def _get_token(settings, force=False):
 	token = data.get("access_token")
 	if resp.status_code != 200 or not token:
 		msg = _error_message(resp, data)
+		usage.record_portal_call("authenticate", None, "Failed", resp.status_code, started, msg)
 		frappe.log_error(
 			title=f"GSP authentication failed: Adaequare Settings {settings.name}",
 			message=f"HTTP {resp.status_code}\nclient_id: {settings.client_id}\n{msg}\n\n{(resp.text or '')[:2000]}",
@@ -266,6 +271,7 @@ def _get_token(settings, force=False):
 	settings.db_set({"access_token": "*" * 8, "token_expires_at": expires_at}, update_modified=False)
 	frappe.db.commit()
 	log_api_call("authenticate", token_valid_until=expires_at)
+	usage.record_portal_call("authenticate", None, "Success", resp.status_code, started)
 	return token
 
 
@@ -291,26 +297,40 @@ def _call(settings, path, params, gstin, username, otp=None, form_typ=None, endp
 	if form_typ:
 		headers["form_typ"] = form_typ
 
-	resp = requests.get(f"{_base_url(settings)}{path}", params=params, headers=headers, timeout=TIMEOUT)
+	started = time.monotonic()
+	try:
+		resp = requests.get(f"{_base_url(settings)}{path}", params=params, headers=headers, timeout=TIMEOUT)
+	except requests.RequestException as e:
+		usage.record_portal_call(endpoint or path, gstin, "Network Error", started=started, error=str(e)[:500])
+		raise
 	log_api_call(endpoint)
 	data = _json(resp)
 
+	def track(status, error=None):
+		# one GST Portal Call Log row per call (litwatch/usage.py)
+		usage.record_portal_call(endpoint or path, gstin, status, resp.status_code, started, error)
+
 	if resp.status_code == 401 and retry_auth:
 		# GSP bearer token rejected: refresh it once and retry.
+		track("Unauthorized", _error_message(resp, data))
 		_get_token(settings, force=True)
 		return _call(settings, path, params, gstin, username, otp, form_typ, endpoint, retry_auth=False)
 
 	if _no_records(data):
 		# The call went through (portal session active): there is just nothing to list.
+		track("No Records")
 		return {"notices": []}
 
 	if _is_error(resp, data):
 		msg = _error_message(resp, data)
 		if _api_access_disabled(data, msg):
 			# a known taxpayer-side setting, not a fault: no Error Log, a message that says what to do
+			track("API Access Disabled", msg)
 			raise PortalApiAccessDisabled(api_access_message(gstin))
 		if "otp" in msg.lower():
+			track("OTP Required", msg)
 			raise PortalOtpRequired(msg)
+		track("Failed", msg)
 		# Keep a trace: the request is rolled back after this error, which would also undo the usage count.
 		frappe.log_error(
 			title=f"GST portal error: {endpoint or path} {gstin}",
@@ -318,6 +338,7 @@ def _call(settings, path, params, gstin, username, otp=None, form_typ=None, endp
 		)
 		frappe.db.commit()
 		raise PortalError(_("GST portal: {0}").format(msg))
+	track("Success")
 	return data
 
 
@@ -374,6 +395,7 @@ def request_otp(gstin, portal_user_id):
 	if is_mock():
 		_check_cap()
 		log_api_call("otp/request")
+		usage.record_portal_call("otp/request", gstin, mock=True)
 		return {"sent_to": "•• 42", "session_active": False}
 
 	settings = _settings(gstin)
@@ -389,6 +411,7 @@ def verify_otp(gstin, portal_user_id, otp):
 	if is_mock():
 		_check_cap()
 		log_api_call("otp/verify")
+		usage.record_portal_call("otp/verify", gstin, mock=True)
 		return str(otp).strip() == MOCK_OTP
 
 	try:
@@ -406,6 +429,7 @@ def list_notices(gstin, portal_user_id, otp=None):
 	if is_mock():
 		_check_cap()
 		log_api_call("notices/list")
+		usage.record_portal_call("notices/list", gstin, mock=True)
 		return [dict(n) for n in _MOCK_LIST]
 
 	data = _call(
@@ -421,6 +445,7 @@ def get_notice_details(gstin, portal_user_id, ref_id, otp=None):
 	if is_mock():
 		_check_cap()
 		log_api_call("notices/details")
+		usage.record_portal_call("notices/details", gstin, mock=True)
 		return _mock_details(ref_id)
 
 	return _call(
@@ -434,6 +459,7 @@ def download_document(gstin, portal_user_id, doc_id, otp=None):
 	if is_mock():
 		_check_cap()
 		log_api_call("document/download")
+		usage.record_portal_call("document/download", gstin, mock=True)
 		return {"ct": "application/pdf", "doc_nam": f"{doc_id}.pdf", "data": _mock_pdf(f"Mock GST notice document {doc_id}")}
 
 	return _call(
