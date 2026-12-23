@@ -38,8 +38,13 @@ DEFAULT_CREDIT_RATES = [
 DEFAULT_OTHER_CREDITS = 1
 
 # Calls written to the API Call Log (site_config "api_call_log_paths" replaces this list)
-DEFAULT_API_PATHS = ("/api/method/litwatch.", "/api/resource/", "/api/v2/method/litwatch.", "/api/v2/document/",
-                     "/api/method/upload_file")
+DEFAULT_API_PATHS = (
+	"/api/method/litwatch.",
+	"/api/resource/",
+	"/api/v2/method/litwatch.",
+	"/api/v2/document/",
+	"/api/method/upload_file",
+)
 # API Call Log rows older than this are deleted by the daily job (site_config "api_call_log_days").
 # AI Usage Log and GST Portal Call Log are kept.
 DEFAULT_API_LOG_DAYS = 180
@@ -81,8 +86,17 @@ def _row(doctype, values):
 			row[key] = str(row[key])[:140]
 	stamp = now()
 	who = row.get("user") or frappe.session.user
-	row.update({"doctype": doctype, "name": frappe.generate_hash(length=12), "log_date": row.get("log_date") or nowdate(),
-	            "creation": stamp, "modified": stamp, "owner": who, "modified_by": who})
+	row.update(
+		{
+			"doctype": doctype,
+			"name": frappe.generate_hash(length=12),
+			"log_date": row.get("log_date") or nowdate(),
+			"creation": stamp,
+			"modified": stamp,
+			"owner": who,
+			"modified_by": who,
+		}
+	)
 	if not row.get("firm_profile"):
 		row["firm_profile"] = firm_of(row.get("business_id"), row.get("user"))
 	return row
@@ -166,8 +180,11 @@ def credit_rates():
 	rates, other = [], DEFAULT_OTHER_CREDITS
 	try:
 		settings = frappe.get_cached_doc("AI Settings")
-		rates = [(r.path_prefix.strip().strip("/") + "/", r.action, flt(r.credits))
-		         for r in settings.get("credit_rates") or [] if (r.path_prefix or "").strip() and r.action]
+		rates = [
+			(r.path_prefix.strip().strip("/") + "/", r.action, flt(r.credits))
+			for r in settings.get("credit_rates") or []
+			if (r.path_prefix or "").strip() and r.action
+		]
 		if settings.get("default_credits") is not None:
 			other = flt(settings.default_credits)
 	except Exception:
@@ -192,7 +209,7 @@ def _first(data, *keys):
 		return None
 	for key in keys:
 		value = data.get(key)
-		if value and isinstance(value, (str, int)):
+		if value and isinstance(value, str | int):
 			return str(value)
 	return None
 
@@ -216,8 +233,21 @@ def ai_context(payload, query=None):
 	return {"notice": notice, "business_id": business_id, "gstin": gstin}
 
 
-def record_ai(path, http_method, status, http_status=None, duration_ms=None, payload=None, query=None,
-              request_id=None, error=None, source="Frappe proxy", action=None, credits=None, **extra):
+def record_ai(
+	path,
+	http_method,
+	status,
+	http_status=None,
+	duration_ms=None,
+	payload=None,
+	query=None,
+	request_id=None,
+	error=None,
+	source="Frappe proxy",
+	action=None,
+	credits=None,
+	**extra,
+):
 	"""One AI Usage Log row. Credits come from AI Settings by path (0 when the call failed),
 	unless the caller gives them."""
 	rate_action, rate_credits = ai_action(path)
@@ -245,20 +275,25 @@ def record_ai(path, http_method, status, http_status=None, duration_ms=None, pay
 # ---------------------------------------------------------------------------
 # GST portal calls
 # ---------------------------------------------------------------------------
-def record_portal_call(endpoint, gstin=None, status="Success", http_status=None, started=None, error=None, mock=False):
+def record_portal_call(
+	endpoint, gstin=None, status="Success", http_status=None, started=None, error=None, mock=False
+):
 	gstin = (str(gstin).strip().upper() or None) if gstin else None
-	record(PORTAL_LOG, {
-		"endpoint": endpoint,
-		"status": status,
-		"http_status": cint(http_status) or None,
-		"duration_ms": int((time.monotonic() - started) * 1000) if started else None,
-		"mock": 1 if mock else 0,
-		"error": error,
-		"gstin": gstin,
-		"business_id": business_of_gstin(gstin),
-		"user": frappe.session.user if getattr(frappe.local, "session", None) else None,
-		"gst_user": gst_user() if getattr(frappe.local, "request", None) else None,
-	})
+	record(
+		PORTAL_LOG,
+		{
+			"endpoint": endpoint,
+			"status": status,
+			"http_status": cint(http_status) or None,
+			"duration_ms": int((time.monotonic() - started) * 1000) if started else None,
+			"mock": 1 if mock else 0,
+			"error": error,
+			"gstin": gstin,
+			"business_id": business_of_gstin(gstin),
+			"user": frappe.session.user if getattr(frappe.local, "session", None) else None,
+			"gst_user": gst_user() if getattr(frappe.local, "request", None) else None,
+		},
+	)
 
 
 # ---------------------------------------------------------------------------
@@ -270,7 +305,7 @@ def before_request():
 
 def _api_paths():
 	paths = frappe.conf.get("api_call_log_paths")
-	return tuple(paths) if isinstance(paths, (list, tuple)) and paths else DEFAULT_API_PATHS
+	return tuple(paths) if isinstance(paths, list | tuple) and paths else DEFAULT_API_PATHS
 
 
 def _endpoint(path):
@@ -278,10 +313,10 @@ def _endpoint(path):
 	/api/resource/Notice/DRC-2026-00001 -> resource/Notice"""
 	for prefix in ("/api/v2/method/", "/api/method/"):
 		if path.startswith(prefix):
-			return path[len(prefix):].split("/")[0]
+			return path[len(prefix) :].split("/")[0]
 	for prefix, label in (("/api/resource/", "resource"), ("/api/v2/document/", "document")):
 		if path.startswith(prefix):
-			parts = [p for p in path[len(prefix):].split("/") if p]
+			parts = [p for p in path[len(prefix) :].split("/") if p]
 			doctype = unquote(parts[0]) if parts else ""
 			return f"{label}/{doctype}"
 	return path
@@ -337,22 +372,29 @@ def after_request(response=None, request=None):
 		business_id, gstin = _api_context()
 		# Anything the request left in the transaction was not committed by Frappe: drop it before committing the row
 		frappe.db.rollback()
-		_insert(_row(API_LOG, {
-			"endpoint": _endpoint(path),
-			"http_method": request.method,
-			"http_status": status or None,
-			"duration_ms": int((time.monotonic() - started) * 1000) if started else None,
-			"auth": _auth(),
-			"user": frappe.session.user,
-			"gst_user": gst_user(),
-			"business_id": business_id,
-			"gstin": gstin,
-			"ip_address": getattr(frappe.local, "request_ip", None),
-			"error": _error_text(response) if status >= 400 else None,
-		}))
+		_insert(
+			_row(
+				API_LOG,
+				{
+					"endpoint": _endpoint(path),
+					"http_method": request.method,
+					"http_status": status or None,
+					"duration_ms": int((time.monotonic() - started) * 1000) if started else None,
+					"auth": _auth(),
+					"user": frappe.session.user,
+					"gst_user": gst_user(),
+					"business_id": business_id,
+					"gstin": gstin,
+					"ip_address": getattr(frappe.local, "request_ip", None),
+					"error": _error_text(response) if status >= 400 else None,
+				},
+			)
+		)
 		frappe.db.commit()
 	except Exception:
-		frappe.logger("litwatch").error({"api_call_log_failed": getattr(request, "path", None)}, exc_info=True)
+		frappe.logger("litwatch").error(
+			{"api_call_log_failed": getattr(request, "path", None)}, exc_info=True
+		)
 
 
 # ---------------------------------------------------------------------------
