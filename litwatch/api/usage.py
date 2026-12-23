@@ -28,16 +28,35 @@ from frappe.utils import cint, flt, get_first_day, getdate, nowdate
 from litwatch import scope, usage
 
 AI_GROUPS = {
-	"action": "action", "day": "log_date", "business": "business_id", "gstin": "gstin", "user": "user",
-	"firm": "firm_profile", "status": "status", "notice": "notice", "source": "source",
+	"action": "action",
+	"day": "log_date",
+	"business": "business_id",
+	"gstin": "gstin",
+	"user": "user",
+	"firm": "firm_profile",
+	"status": "status",
+	"notice": "notice",
+	"source": "source",
 }
 API_GROUPS = {
-	"endpoint": "endpoint", "day": "log_date", "business": "business_id", "gstin": "gstin", "user": "user",
-	"firm": "firm_profile", "status": "http_status", "auth": "auth", "method": "http_method",
+	"endpoint": "endpoint",
+	"day": "log_date",
+	"business": "business_id",
+	"gstin": "gstin",
+	"user": "user",
+	"firm": "firm_profile",
+	"status": "http_status",
+	"auth": "auth",
+	"method": "http_method",
 }
 PORTAL_GROUPS = {
-	"endpoint": "endpoint", "day": "log_date", "business": "business_id", "gstin": "gstin", "user": "user",
-	"firm": "firm_profile", "status": "status",
+	"endpoint": "endpoint",
+	"day": "log_date",
+	"business": "business_id",
+	"gstin": "gstin",
+	"user": "user",
+	"firm": "firm_profile",
+	"status": "status",
 }
 
 
@@ -98,9 +117,15 @@ def _labels(group_by, keys):
 	if not keys:
 		return {}
 	if group_by == "business":
-		return dict(frappe.get_all("Business", filters={"name": ["in", keys]}, fields=["name", "business_name"], as_list=True))
+		return dict(
+			frappe.get_all(
+				"Business", filters={"name": ["in", keys]}, fields=["name", "business_name"], as_list=True
+			)
+		)
 	if group_by == "user":
-		return dict(frappe.get_all("User", filters={"name": ["in", keys]}, fields=["name", "full_name"], as_list=True))
+		return dict(
+			frappe.get_all("User", filters={"name": ["in", keys]}, fields=["name", "full_name"], as_list=True)
+		)
 	return {}
 
 
@@ -142,13 +167,21 @@ def get_usage_summary(from_date=None, to_date=None, client_key=None, firm=None, 
 
 	ai = frappe.db.sql(
 		f"""SELECT IFNULL(SUM(credits), 0) credits, COUNT(*) calls, SUM(status != 'Success') failed
-		FROM `tab{usage.AI_LOG}` WHERE {cond}""", values, as_dict=True)[0]
+		FROM `tab{usage.AI_LOG}` WHERE {cond}""",
+		values,
+		as_dict=True,
+	)[0]
 	api = frappe.db.sql(
 		f"""SELECT COUNT(*) calls, SUM(http_status >= 400) errors FROM `tab{usage.API_LOG}` WHERE {cond}""",
-		values, as_dict=True)[0]
+		values,
+		as_dict=True,
+	)[0]
 	portal = frappe.db.sql(
 		f"""SELECT COUNT(*) calls, SUM(status not in ('Success', 'No Records')) failed
-		FROM `tab{usage.PORTAL_LOG}` WHERE {cond}""", values, as_dict=True)[0]
+		FROM `tab{usage.PORTAL_LOG}` WHERE {cond}""",
+		values,
+		as_dict=True,
+	)[0]
 
 	days = {}
 	for doctype, fields in (
@@ -157,10 +190,21 @@ def get_usage_summary(from_date=None, to_date=None, client_key=None, firm=None, 
 		(usage.PORTAL_LOG, {"gst_portal_calls": "COUNT(*)"}),
 	):
 		select = ", ".join(f"{expr} AS {alias}" for alias, expr in fields.items())
-		for r in frappe.db.sql(f"SELECT log_date, {select} FROM `tab{doctype}` WHERE {cond} GROUP BY log_date",
-		                       values, as_dict=True):
-			day = days.setdefault(str(r.log_date), {"date": str(r.log_date), "ai_credits": 0, "ai_calls": 0,
-			                                        "api_calls": 0, "gst_portal_calls": 0})
+		for r in frappe.db.sql(
+			f"SELECT log_date, {select} FROM `tab{doctype}` WHERE {cond} GROUP BY log_date",
+			values,
+			as_dict=True,
+		):
+			day = days.setdefault(
+				str(r.log_date),
+				{
+					"date": str(r.log_date),
+					"ai_credits": 0,
+					"ai_calls": 0,
+					"api_calls": 0,
+					"gst_portal_calls": 0,
+				},
+			)
 			for alias in fields:
 				day[alias] += flt(r[alias]) if alias == "ai_credits" else cint(r[alias])
 
@@ -177,7 +221,9 @@ def get_usage_summary(from_date=None, to_date=None, client_key=None, firm=None, 
 # Breakdowns
 # ---------------------------------------------------------------------------
 @frappe.whitelist(methods=["GET"])
-def get_ai_usage(from_date=None, to_date=None, client_key=None, firm=None, user=None, group_by="action", limit=0):
+def get_ai_usage(
+	from_date=None, to_date=None, client_key=None, firm=None, user=None, group_by="action", limit=0
+):
 	"""AI credits and calls grouped by action | day | business | gstin | user | firm | status | notice | source.
 
 	{"period", "group_by", "total": {"credits", "calls"},
@@ -185,58 +231,104 @@ def get_ai_usage(from_date=None, to_date=None, client_key=None, firm=None, user=
 	_check_read()
 	cond, values, period = _where(from_date, to_date, client_key, firm, user)
 	group_by, rows = _grouped(
-		usage.AI_LOG, AI_GROUPS, group_by, "action",
+		usage.AI_LOG,
+		AI_GROUPS,
+		group_by,
+		"action",
 		"""IFNULL(SUM(credits), 0) credits, COUNT(*) calls, SUM(status != 'Success') failed,
 		ROUND(AVG(duration_ms)) avg_ms, SUM(input_tokens) input_tokens, SUM(output_tokens) output_tokens""",
-		cond, values, order="credits desc, calls desc", limit=limit,
+		cond,
+		values,
+		order="credits desc, calls desc",
+		limit=limit,
 	)
 	for r in rows:
-		r.update(credits=flt(r.credits), calls=cint(r.calls), failed=cint(r.failed), avg_ms=cint(r.avg_ms),
-		         input_tokens=cint(r.input_tokens), output_tokens=cint(r.output_tokens))
-	return {"period": period, "group_by": group_by,
-	        "total": {"credits": sum(r.credits for r in rows), "calls": sum(r.calls for r in rows)}, "rows": rows}
+		r.update(
+			credits=flt(r.credits),
+			calls=cint(r.calls),
+			failed=cint(r.failed),
+			avg_ms=cint(r.avg_ms),
+			input_tokens=cint(r.input_tokens),
+			output_tokens=cint(r.output_tokens),
+		)
+	return {
+		"period": period,
+		"group_by": group_by,
+		"total": {"credits": sum(r.credits for r in rows), "calls": sum(r.calls for r in rows)},
+		"rows": rows,
+	}
 
 
 @frappe.whitelist(methods=["GET"])
-def get_api_usage(from_date=None, to_date=None, client_key=None, firm=None, user=None, group_by="endpoint", limit=0):
+def get_api_usage(
+	from_date=None, to_date=None, client_key=None, firm=None, user=None, group_by="endpoint", limit=0
+):
 	"""LitWatch API calls grouped by endpoint | day | business | gstin | user | firm | status | auth | method.
 
 	{"period", "group_by", "total": {"calls", "errors"}, "rows": [{"key", "label"?, "calls", "errors", "avg_ms"}]}"""
 	_check_read()
 	cond, values, period = _where(from_date, to_date, client_key, firm, user)
 	group_by, rows = _grouped(
-		usage.API_LOG, API_GROUPS, group_by, "endpoint",
+		usage.API_LOG,
+		API_GROUPS,
+		group_by,
+		"endpoint",
 		"COUNT(*) calls, SUM(http_status >= 400) errors, ROUND(AVG(duration_ms)) avg_ms",
-		cond, values, limit=limit,
+		cond,
+		values,
+		limit=limit,
 	)
 	for r in rows:
 		r.update(calls=cint(r.calls), errors=cint(r.errors), avg_ms=cint(r.avg_ms))
-	return {"period": period, "group_by": group_by,
-	        "total": {"calls": sum(r.calls for r in rows), "errors": sum(r.errors for r in rows)}, "rows": rows}
+	return {
+		"period": period,
+		"group_by": group_by,
+		"total": {"calls": sum(r.calls for r in rows), "errors": sum(r.errors for r in rows)},
+		"rows": rows,
+	}
 
 
 @frappe.whitelist(methods=["GET"])
-def get_gst_portal_usage(from_date=None, to_date=None, client_key=None, firm=None, user=None, group_by="endpoint",
-                         limit=0):
+def get_gst_portal_usage(
+	from_date=None, to_date=None, client_key=None, firm=None, user=None, group_by="endpoint", limit=0
+):
 	"""GST portal calls grouped by endpoint | day | business | gstin | user | firm | status.
 
 	{"period", "group_by", "total": {"calls", "failed"}, "rows": [{"key", "label"?, "calls", "failed", "avg_ms"}]}"""
 	_check_read()
 	cond, values, period = _where(from_date, to_date, client_key, firm, user)
 	group_by, rows = _grouped(
-		usage.PORTAL_LOG, PORTAL_GROUPS, group_by, "endpoint",
+		usage.PORTAL_LOG,
+		PORTAL_GROUPS,
+		group_by,
+		"endpoint",
 		"COUNT(*) calls, SUM(status not in ('Success', 'No Records')) failed, ROUND(AVG(duration_ms)) avg_ms",
-		cond, values, limit=limit,
+		cond,
+		values,
+		limit=limit,
 	)
 	for r in rows:
 		r.update(calls=cint(r.calls), failed=cint(r.failed), avg_ms=cint(r.avg_ms))
-	return {"period": period, "group_by": group_by,
-	        "total": {"calls": sum(r.calls for r in rows), "failed": sum(r.failed for r in rows)}, "rows": rows}
+	return {
+		"period": period,
+		"group_by": group_by,
+		"total": {"calls": sum(r.calls for r in rows), "failed": sum(r.failed for r in rows)},
+		"rows": rows,
+	}
 
 
 @frappe.whitelist(methods=["GET"])
-def get_ai_usage_log(from_date=None, to_date=None, client_key=None, firm=None, user=None, action=None, notice=None,
-                     limit=50, start=0):
+def get_ai_usage_log(
+	from_date=None,
+	to_date=None,
+	client_key=None,
+	firm=None,
+	user=None,
+	action=None,
+	notice=None,
+	limit=50,
+	start=0,
+):
 	"""The AI actions themselves, newest first: {"total", "rows": [{time, action, credits, status, notice, ...}]}"""
 	_check_read()
 	cond, values, period = _where(from_date, to_date, client_key, firm, user)
@@ -253,7 +345,8 @@ def get_ai_usage_log(from_date=None, to_date=None, client_key=None, firm=None, u
 			business_id, gstin, `user`, gst_user, firm_profile, model, input_tokens, output_tokens, error
 		FROM `tab{usage.AI_LOG}` WHERE {cond}
 		ORDER BY creation desc LIMIT %(limit)s OFFSET %(start)s""",
-		values, as_dict=True,
+		values,
+		as_dict=True,
 	)
 	for r in rows:
 		r["time"] = str(r.time)
@@ -266,16 +359,33 @@ def get_ai_credit_rates():
 	"""{"rates": [{"path_prefix", "action", "credits"}], "other_paths": credits} (AI Settings)."""
 	_check_read()
 	rates, other = usage.credit_rates()
-	return {"rates": [{"path_prefix": p, "action": a, "credits": c} for p, a, c in rates], "other_paths": other}
+	return {
+		"rates": [{"path_prefix": p, "action": a, "credits": c} for p, a, c in rates],
+		"other_paths": other,
+	}
 
 
 # ---------------------------------------------------------------------------
 # Reported by the AI Layer
 # ---------------------------------------------------------------------------
 @frappe.whitelist(methods=["POST"])
-def record_ai_usage(path=None, action=None, status="Success", credits=None, request_id=None, notice=None,
-                    client_key=None, gstin=None, user=None, duration_ms=None, http_status=None, model=None,
-                    input_tokens=None, output_tokens=None, error=None):
+def record_ai_usage(
+	path=None,
+	action=None,
+	status="Success",
+	credits=None,
+	request_id=None,
+	notice=None,
+	client_key=None,
+	gstin=None,
+	user=None,
+	duration_ms=None,
+	http_status=None,
+	model=None,
+	input_tokens=None,
+	output_tokens=None,
+	error=None,
+):
 	"""For the AI Layer: report an AI action, or the model and tokens of one.
 
 	- request_id of a call that came through Frappe (the X-Request-Id header the proxy sent): that row
@@ -292,12 +402,16 @@ def record_ai_usage(path=None, action=None, status="Success", credits=None, requ
 	if request_id:
 		existing = frappe.db.get_value(usage.AI_LOG, {"request_id": request_id}, "name")
 		if existing:
-			update = {k: v for k, v in {
-				"model": model,
-				"input_tokens": cint(input_tokens) if input_tokens is not None else None,
-				"output_tokens": cint(output_tokens) if output_tokens is not None else None,
-				"credits": flt(credits) if credits is not None else None,
-			}.items() if v is not None}
+			update = {
+				k: v
+				for k, v in {
+					"model": model,
+					"input_tokens": cint(input_tokens) if input_tokens is not None else None,
+					"output_tokens": cint(output_tokens) if output_tokens is not None else None,
+					"credits": flt(credits) if credits is not None else None,
+				}.items()
+				if v is not None
+			}
 			if update:
 				frappe.db.set_value(usage.AI_LOG, existing, update, update_modified=False)
 			return {"name": existing, "updated": sorted(update)}
@@ -324,7 +438,9 @@ def record_ai_usage(path=None, action=None, status="Success", credits=None, requ
 	if credits is not None:
 		values["credits"] = flt(credits)
 	else:
-		values["credits"] = (usage.ai_action(path)[1] if path else usage.DEFAULT_OTHER_CREDITS) if status == "Success" else 0
+		values["credits"] = (
+			(usage.ai_action(path)[1] if path else usage.DEFAULT_OTHER_CREDITS) if status == "Success" else 0
+		)
 	if action and not path:
 		# an action named without a path: the rate of that action, if one is set
 		match = [c for p, a, c in usage.credit_rates()[0] if a == action]
