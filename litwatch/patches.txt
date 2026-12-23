@@ -25,3 +25,4 @@ litwatch.patches.gstin_valid_until_30_days
 litwatch.patches.notice_source
 litwatch.patches.gstin_active_without_valid_until
 litwatch.patches.payment_notice_type
+litwatch.patches.ai_credit_rates
