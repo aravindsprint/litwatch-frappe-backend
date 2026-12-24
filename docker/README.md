@@ -1,9 +1,15 @@
 # LitWatch on Docker
 
 The litwatch Frappe backend (frappe v15 + litwatch + frappe_assistant_core) as containers on the existing
-droplet (165.232.190.80). Everything runs in containers: the proxy container (Traefik) is the only one with
-published ports, 80 and 443, and gets the Let's Encrypt certificate itself. No nginx, certbot or bench runs
-on the host. Code lives in the image; the site, its files and the database live in Docker volumes.
+droplet (165.232.190.80). Everything runs in containers; no nginx, certbot or bench runs on the host. Code
+lives in the image; the site, its files and the database live in Docker volumes.
+
+HTTPS (ports 80/443, Let's Encrypt) is the **devops proxy**: Traefik in
+`/home/devops/litwatch-devops/docker-compose.yaml`, which also runs the dashboard (`litwatch-fe`). It finds our
+`frontend` on its network `litwatch_frontend` (`PROXY_NETWORK`); `frontend` is on our own network too, so it
+reaches `backend` and `websocket`. Both compose files use the project name `litwatch`, so every `docker compose`
+command warns about "orphan containers" `litwatch-fe` and `litwatch-traefik-1`: expected. **Never add
+`--remove-orphans`**: it deletes the dashboard and the proxy.
 
 On the server, `compose.yaml`, `.env` and `backup.sh` live in **`~/frappe-bench`**. The compose project is named
 `litwatch`, so the volumes (`litwatch_sites`, `litwatch_db-data`, ...) are the same wherever the folder is.
@@ -11,13 +17,13 @@ On the server, `compose.yaml`, `.env` and `backup.sh` live in **`~/frappe-bench`
 | File | What it is |
 | --- | --- |
 | `../.github/workflows/docker-image.yml` | Builds the image on every push to `shahina` and pushes `ghcr.io/sarvesh23923/litwatch:<sha>` and `:shahina` |
-| `compose.yaml` | proxy (Traefik, ports 80/443), frontend, backend, websocket, queue-short, queue-long, scheduler, MariaDB, two Redis |
+| `compose.yaml` | frontend, backend, websocket, queue-short, queue-long, scheduler, MariaDB, two Redis (no published ports) |
 | `.env.example` | Settings for `compose.yaml`; copy to `.env` on the server |
 | `merge_site_config.py` | Carries the old site_config.json (encryption key, Adaequare, AI Layer) into the new site |
 | `backup.sh` | Daily backup: 7 days on the droplet, 30 days off-site with rclone |
 
 ```
-internet --80/443--> proxy (Traefik, TLS) --> frontend :8080 --> backend :8000 --> db, redis
+internet --80/443--> devops Traefik (TLS) --(litwatch_frontend)--> frontend :8080 --> backend :8000 --> db, redis
                                                              +-> websocket :9000
 backend / queue-* / scheduler --(network litwatch-ai_default)--> litwatch-api:8000 (AI Layer)
 AI Layer --> https://portal.litwatch.in
@@ -38,7 +44,7 @@ AI Layer --> https://portal.litwatch.in
    # copy compose.yaml, .env.example, merge_site_config.py, backup.sh here
    # (a compose.override.yaml from the rehearsal can be deleted: compose.yaml now has the websocket fix)
    cp .env.example .env && chmod 600 .env
-   nano .env            # DB_ROOT_PASSWORD (openssl rand -hex 24), MARIADB_VERSION, SITE_DOMAIN, LETSENCRYPT_EMAIL
+   nano .env            # DB_ROOT_PASSWORD (openssl rand -hex 24), MARIADB_VERSION, SITE_DOMAIN, PROXY_NETWORK
    mariadb --version    # use the same major version in MARIADB_VERSION
    docker network ls | grep litwatch-ai   # must show litwatch-ai_default (else set AI_NETWORK)
    docker compose pull
@@ -79,9 +85,9 @@ docker compose exec backend bench --site $SITE_NAME migrate
 docker compose exec backend bench --site $SITE_NAME clear-cache
 docker compose restart backend queue-short queue-long scheduler websocket
 
-# 2.6 Hand ports 80/443 to the proxy container (host nginx stops for good)
+# 2.6 Hand ports 80/443 to the devops proxy (host nginx stops for good); start it from its own folder
 sudo systemctl disable --now nginx
-docker compose up -d proxy
+(cd /home/devops/litwatch-devops && docker compose up -d)
 
 # 2.7 Keep the old bench from starting again (rollback below puts it back)
 sudo mv /etc/supervisor/conf.d/frappe-bench.conf ~/cutover/frappe-bench-supervisor.conf.bak

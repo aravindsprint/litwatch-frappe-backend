@@ -1,8 +1,11 @@
-# LitWatch Frappe on Docker (one droplet). Everything runs in containers: the proxy container (Traefik)
-# is the only one with published ports (80 and 443) and gets the Let's Encrypt certificate itself; no nginx
-# or certbot on the host. Keep this file and .env in ~/frappe-bench on the server (see README.md).
+# LitWatch Frappe on Docker (one droplet). Frappe runs only in containers. HTTPS (ports 80/443, Let's
+# Encrypt) is the devops proxy: Traefik in /home/devops/litwatch-devops/docker-compose.yaml, which also runs
+# the dashboard (litwatch-fe). It finds our frontend on its network litwatch_frontend; frontend is also on
+# our own network so it reaches backend / websocket. Keep this file and .env in ~/frappe-bench (README.md).
 #   docker compose up -d                                   start / update
 #   docker compose exec backend bench --site $SITE_NAME migrate
+# The devops containers share the project name "litwatch", so compose warns about "orphan containers"
+# (litwatch-fe, litwatch-traefik-1): that is expected. Never run with --remove-orphans.
 name: litwatch
 
 x-image: &image
@@ -82,36 +85,11 @@ services:
       traefik.http.routers.frontend.entrypoints: websecure
       traefik.http.routers.frontend.tls.certresolver: le
       traefik.http.services.frontend.loadbalancer.server.port: "8080"
+      traefik.docker.network: ${PROXY_NETWORK:-litwatch_frontend}
+    networks:
+      - default   # backend:8000, websocket:9000
+      - proxy     # the devops Traefik
     depends_on: [backend, websocket]
-
-  proxy:
-    # The only container with published ports. Port 80 answers the Let's Encrypt check and redirects to 443.
-    image: traefik:v3.6   # v3.6+ works with Docker Engine 29 (older Traefik asks for an API version Docker 29 refuses)
-    restart: unless-stopped
-    command:
-      - --providers.docker=true
-      - --providers.docker.exposedbydefault=false
-      - --providers.docker.network=litwatch_default
-      - --entrypoints.web.address=:80
-      - --entrypoints.web.http.redirections.entrypoint.to=websecure
-      - --entrypoints.web.http.redirections.entrypoint.scheme=https
-      - --entrypoints.websecure.address=:443
-      - --entrypoints.websecure.transport.respondingTimeouts.readTimeout=120s
-      # Frappe locks logins per user and per client IP (X-Forwarded-For). The dashboard logs everyone in
-      # from its own server, so without this every user shares one IP lock (security review finding 9).
-      # Trust X-Forwarded-For only from the dashboard server(s), which must send the browser's IP in it.
-      - --entrypoints.websecure.forwardedHeaders.trustedIPs=${TRUSTED_FORWARDER_IPS:-127.0.0.1/32}
-      - --certificatesresolvers.le.acme.httpchallenge=true
-      - --certificatesresolvers.le.acme.httpchallenge.entrypoint=web
-      - --certificatesresolvers.le.acme.email=${LETSENCRYPT_EMAIL:?set LETSENCRYPT_EMAIL in .env}
-      - --certificatesresolvers.le.acme.storage=/letsencrypt/acme.json
-    ports:
-      - "80:80"
-      - "443:443"
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock:ro
-      - letsencrypt:/letsencrypt
-    depends_on: [frontend]
 
   websocket:
     <<: *bench
@@ -165,7 +143,6 @@ services:
       - redis-queue-data:/data
 
 volumes:
-  letsencrypt:
   db-data:
   redis-queue-data:
   sites:
@@ -173,6 +150,10 @@ volumes:
 
 networks:
   default:
+  proxy:
+    # the devops Traefik's network (/home/devops/litwatch-devops)
+    external: true
+    name: ${PROXY_NETWORK:-litwatch_frontend}
   ai:
     # the AI Layer's compose network (docker network ls); Frappe reaches it at http://litwatch-api:8000
     external: true
