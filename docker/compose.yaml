@@ -7,7 +7,7 @@ name: litwatch
 
 x-image: &image
   image: ${IMAGE:?set IMAGE in .env}
-  pull_policy: missing
+  # no pull_policy: with "missing", `docker compose pull` skipped a new image under the same tag
 
 x-bench: &bench
   <<: *image
@@ -97,6 +97,10 @@ services:
       - --entrypoints.web.http.redirections.entrypoint.scheme=https
       - --entrypoints.websecure.address=:443
       - --entrypoints.websecure.transport.respondingTimeouts.readTimeout=120s
+      # Frappe locks logins per user and per client IP (X-Forwarded-For). The dashboard logs everyone in
+      # from its own server, so without this every user shares one IP lock (security review finding 9).
+      # Trust X-Forwarded-For only from the dashboard server(s), which must send the browser's IP in it.
+      - --entrypoints.websecure.forwardedHeaders.trustedIPs=${TRUSTED_FORWARDER_IPS:-127.0.0.1/32}
       - --certificatesresolvers.le.acme.httpchallenge=true
       - --certificatesresolvers.le.acme.httpchallenge.entrypoint=web
       - --certificatesresolvers.le.acme.email=${LETSENCRYPT_EMAIL:?set LETSENCRYPT_EMAIL in .env}
