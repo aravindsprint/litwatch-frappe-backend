@@ -82,9 +82,14 @@ def open_notices(today=None):
 	today = today or getdate(nowdate())
 	meta = frappe.get_meta("Notice")
 	json_fields = [f for f in dashboard.JSON_FIELDS if meta.get_field(f)]
+	filters = [["docstatus", "!=", 2]]
+	# temporary uploads and notices filed under the wrong Business get no deadline reminders
+	for column in ("is_temporary", "business_mismatch"):
+		if frappe.db.has_column("Notice", column):
+			filters.append([column, "=", 0])
 	rows = frappe.get_all(
 		"Notice",
-		filters=[["docstatus", "!=", 2]],
+		filters=filters,
 		fields=["name", "business_id", "gstin", "proceeding_stage", "docstatus", "creation", "modified"] + json_fields,
 		limit_page_length=0,
 	)

@@ -66,6 +66,10 @@ class AdaequareSettings(Document):
 			)
 
 	def on_trash(self):
+		# scope first, before anything below changes related records (litwatch/scope.py)
+		from litwatch.scope import check_delete
+
+		check_delete(self)
 		from litwatch.gstin_status import move_business_gstins
 
 		move_business_gstins(self.business, "ready", "inactive")

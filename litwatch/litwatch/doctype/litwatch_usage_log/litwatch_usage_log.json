@@ -1,0 +1,446 @@
+{
+ "actions": [],
+ "autoname": "naming_series:",
+ "naming_rule": "By \"Naming Series\" field",
+ "creation": "2026-12-24 22:45:00.000000",
+ "doctype": "DocType",
+ "description": "One row per paid outside call the Litwatch API makes (Azure OpenAI, Azure Document Intelligence, GST provider). Written only by the Litwatch API; never edited.",
+ "engine": "InnoDB",
+ "field_order": [
+  "naming_series",
+  "section_for",
+  "notice",
+  "business",
+  "gstin",
+  "cb_for",
+  "feature",
+  "stage",
+  "triggered_by",
+  "request_id",
+  "section_call",
+  "service",
+  "operation",
+  "cb_call",
+  "model",
+  "reasoning_effort",
+  "section_result",
+  "status",
+  "http_status",
+  "error_code",
+  "retry_of",
+  "cb_result",
+  "call_id",
+  "started_at",
+  "duration_ms",
+  "section_ai",
+  "input_tokens",
+  "cached_input_tokens",
+  "output_tokens",
+  "cb_ai",
+  "reasoning_tokens",
+  "total_tokens",
+  "web_search_calls",
+  "section_ocr",
+  "pages",
+  "cb_ocr",
+  "file_sha256",
+  "section_gst",
+  "gst_return",
+  "period",
+  "cb_gst",
+  "provider_request_id",
+  "response_bytes",
+  "section_cost",
+  "cost_usd",
+  "cost_inr",
+  "cb_cost",
+  "rate_version",
+  "section_trace",
+  "langfuse_trace_id",
+  "cb_trace",
+  "azure_request_id"
+ ],
+ "fields": [
+  {
+   "fieldname": "naming_series",
+   "fieldtype": "Select",
+   "label": "Series",
+   "read_only": 0,
+   "options": "ULOG-.YYYY.-.MM.-.#######",
+   "default": "ULOG-.YYYY.-.MM.-.#######",
+   "hidden": 1
+  },
+  {
+   "fieldname": "section_for",
+   "fieldtype": "Section Break",
+   "label": "What the call was for"
+  },
+  {
+   "fieldname": "notice",
+   "fieldtype": "Data",
+   "label": "Notice",
+   "read_only": 1,
+   "length": 140,
+   "search_index": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "business",
+   "fieldtype": "Data",
+   "label": "Business",
+   "read_only": 1,
+   "length": 140,
+   "search_index": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "gstin",
+   "fieldtype": "Data",
+   "label": "GSTIN",
+   "read_only": 1,
+   "length": 15,
+   "search_index": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "cb_for",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "feature",
+   "fieldtype": "Select",
+   "label": "Feature",
+   "read_only": 1,
+   "options": "\nmanual_sync\nreference_lookup\nanalysis\nanalysis_decision\ndraft\ndraft_chat\ngst_fetch\ngst_submit\nbackfill\nother",
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "stage",
+   "fieldtype": "Data",
+   "label": "Stage",
+   "read_only": 1,
+   "length": 60
+  },
+  {
+   "fieldname": "triggered_by",
+   "fieldtype": "Data",
+   "label": "Triggered By",
+   "read_only": 1,
+   "length": 140
+  },
+  {
+   "fieldname": "request_id",
+   "fieldtype": "Data",
+   "label": "Request ID",
+   "read_only": 1,
+   "length": 64,
+   "search_index": 1
+  },
+  {
+   "fieldname": "section_call",
+   "fieldtype": "Section Break",
+   "label": "Which call"
+  },
+  {
+   "fieldname": "service",
+   "fieldtype": "Select",
+   "label": "Service",
+   "read_only": 1,
+   "options": "\nazure_openai\nazure_document_intelligence\ngst_provider",
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "operation",
+   "fieldtype": "Data",
+   "label": "Operation",
+   "read_only": 1,
+   "length": 100,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "cb_call",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "model",
+   "fieldtype": "Data",
+   "label": "Model",
+   "read_only": 1,
+   "length": 60,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "reasoning_effort",
+   "fieldtype": "Data",
+   "label": "Reasoning Effort",
+   "read_only": 1,
+   "length": 20
+  },
+  {
+   "fieldname": "section_result",
+   "fieldtype": "Section Break",
+   "label": "Result"
+  },
+  {
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "label": "Status",
+   "read_only": 1,
+   "options": "\nsuccess\nerror\ntimeout",
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "http_status",
+   "fieldtype": "Int",
+   "label": "HTTP Status",
+   "read_only": 1
+  },
+  {
+   "fieldname": "error_code",
+   "fieldtype": "Data",
+   "label": "Error Code",
+   "read_only": 1,
+   "length": 60,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "retry_of",
+   "fieldtype": "Data",
+   "label": "Retry Of",
+   "read_only": 1,
+   "length": 64
+  },
+  {
+   "fieldname": "cb_result",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "call_id",
+   "fieldtype": "Data",
+   "label": "Call ID",
+   "read_only": 1,
+   "length": 64,
+   "unique": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "started_at",
+   "fieldtype": "Datetime",
+   "label": "Started At",
+   "read_only": 1,
+   "search_index": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "duration_ms",
+   "fieldtype": "Int",
+   "label": "Duration (ms)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "section_ai",
+   "fieldtype": "Section Break",
+   "label": "AI usage",
+   "collapsible": 1
+  },
+  {
+   "fieldname": "input_tokens",
+   "fieldtype": "Int",
+   "label": "Input Tokens",
+   "read_only": 1
+  },
+  {
+   "fieldname": "cached_input_tokens",
+   "fieldtype": "Int",
+   "label": "Cached Input Tokens",
+   "read_only": 1
+  },
+  {
+   "fieldname": "output_tokens",
+   "fieldtype": "Int",
+   "label": "Output Tokens",
+   "read_only": 1
+  },
+  {
+   "fieldname": "cb_ai",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "reasoning_tokens",
+   "fieldtype": "Int",
+   "label": "Reasoning Tokens",
+   "read_only": 1
+  },
+  {
+   "fieldname": "total_tokens",
+   "fieldtype": "Int",
+   "label": "Total Tokens",
+   "read_only": 1
+  },
+  {
+   "fieldname": "web_search_calls",
+   "fieldtype": "Int",
+   "label": "Web Search Calls",
+   "read_only": 1
+  },
+  {
+   "fieldname": "section_ocr",
+   "fieldtype": "Section Break",
+   "label": "OCR usage",
+   "collapsible": 1
+  },
+  {
+   "fieldname": "pages",
+   "fieldtype": "Int",
+   "label": "Pages",
+   "read_only": 1
+  },
+  {
+   "fieldname": "cb_ocr",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "file_sha256",
+   "fieldtype": "Data",
+   "label": "File SHA-256",
+   "read_only": 1,
+   "length": 64
+  },
+  {
+   "fieldname": "section_gst",
+   "fieldtype": "Section Break",
+   "label": "GST usage",
+   "collapsible": 1
+  },
+  {
+   "fieldname": "gst_return",
+   "fieldtype": "Data",
+   "label": "GST Return",
+   "read_only": 1,
+   "length": 20
+  },
+  {
+   "fieldname": "period",
+   "fieldtype": "Data",
+   "label": "Period",
+   "read_only": 1,
+   "length": 10
+  },
+  {
+   "fieldname": "cb_gst",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "provider_request_id",
+   "fieldtype": "Data",
+   "label": "Provider Request ID",
+   "read_only": 1,
+   "length": 100
+  },
+  {
+   "fieldname": "response_bytes",
+   "fieldtype": "Int",
+   "label": "Response Size (bytes)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "section_cost",
+   "fieldtype": "Section Break",
+   "label": "Cost"
+  },
+  {
+   "fieldname": "cost_usd",
+   "fieldtype": "Currency",
+   "label": "Cost (USD)",
+   "read_only": 1,
+   "precision": "6",
+   "options": ""
+  },
+  {
+   "fieldname": "cost_inr",
+   "fieldtype": "Currency",
+   "label": "Cost (INR)",
+   "read_only": 1,
+   "precision": "4"
+  },
+  {
+   "fieldname": "cb_cost",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "rate_version",
+   "fieldtype": "Data",
+   "label": "Rate Version",
+   "read_only": 1,
+   "length": 40
+  },
+  {
+   "fieldname": "section_trace",
+   "fieldtype": "Section Break",
+   "label": "Links to the full trace",
+   "collapsible": 1
+  },
+  {
+   "fieldname": "langfuse_trace_id",
+   "fieldtype": "Data",
+   "label": "Langfuse Trace ID",
+   "read_only": 1,
+   "length": 64
+  },
+  {
+   "fieldname": "cb_trace",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "azure_request_id",
+   "fieldtype": "Data",
+   "label": "Azure Request ID",
+   "read_only": 1,
+   "length": 100
+  }
+ ],
+ "in_create": 1,
+ "links": [],
+ "modified": "2026-12-24 22:45:00.000000",
+ "modified_by": "Administrator",
+ "module": "Litwatch",
+ "name": "Litwatch Usage Log",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "Litwatch API",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "create": 1,
+   "write": 0,
+   "delete": 0,
+   "print": 1,
+   "email": 0,
+   "share": 0
+  },
+  {
+   "role": "System Manager",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "create": 0,
+   "write": 0,
+   "delete": 0,
+   "print": 1,
+   "email": 0,
+   "share": 0
+  }
+ ],
+ "row_format": "Dynamic",
+ "sort_field": "started_at",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "operation",
+ "track_changes": 0
+}

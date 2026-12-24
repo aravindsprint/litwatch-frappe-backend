@@ -29,4 +29,8 @@ class AuditLog(Document):
 			self.actor = frappe.utils.get_fullname(self.user)
 
 	def on_trash(self):
+		# scope first, before anything below changes related records (litwatch/scope.py)
+		from litwatch.scope import check_delete
+
+		check_delete(self)
 		frappe.throw(_("Audit Log entries cannot be deleted"), frappe.PermissionError)

@@ -436,6 +436,7 @@ def get_command_hub(client_key=None, gstin=None, months=12, priority_limit=5, as
 	fields = ["name", "business_id", "gstin", "proceeding_stage", "docstatus", "creation", "modified"] + json_fields
 
 	filters = [["docstatus", "!=", 2]]  # cancelled notices are left out
+	filters += scope.notice_exclusion_filters()  # no temporary uploads; no misfiled notices for clients
 	or_filters = None
 	allowed = scope.get_scope()  # litwatch/scope.py
 	if client_key:

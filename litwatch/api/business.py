@@ -247,8 +247,8 @@ def get_businesses():
 	if notice_counts is None:
 		notice_counts = dict(
 			frappe.db.sql(
-				"""SELECT business_id, COUNT(*) FROM `tabNotice`
-				WHERE IFNULL(business_id, '') != '' GROUP BY business_id"""
+				f"""SELECT business_id, COUNT(*) FROM `tabNotice`
+				WHERE IFNULL(business_id, '') != '' AND {scope.notice_exclusion_sql()} GROUP BY business_id"""
 			)
 		)
 	return [
