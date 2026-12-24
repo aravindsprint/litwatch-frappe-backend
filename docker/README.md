@@ -1,21 +1,32 @@
 # LitWatch on Docker
 
 The litwatch Frappe backend (frappe v15 + litwatch + frappe_assistant_core) as containers on the existing
-droplet (165.232.190.80). Code lives in the image; the site, its files and the database live in Docker volumes.
+droplet (165.232.190.80). Everything runs in containers; no nginx, certbot or bench runs on the host. Code
+lives in the image; the site, its files and the database live in Docker volumes.
+
+HTTPS (ports 80/443, Let's Encrypt) is the **devops proxy**: Traefik in
+`/home/devops/litwatch-devops/docker-compose.yaml`, which also runs the dashboard (`litwatch-fe`). It finds our
+`frontend` on its network `litwatch_frontend` (`PROXY_NETWORK`); `frontend` is on our own network too, so it
+reaches `backend` and `websocket`. Both compose files use the project name `litwatch`, so every `docker compose`
+command warns about "orphan containers" `litwatch-fe` and `litwatch-traefik-1`: expected. **Never add
+`--remove-orphans`**: it deletes the dashboard and the proxy.
+
+On the server, `compose.yaml`, `.env` and `backup.sh` live in **`~/frappe-bench`**. The compose project is named
+`litwatch`, so the volumes (`litwatch_sites`, `litwatch_db-data`, ...) are the same wherever the folder is.
 
 | File | What it is |
 | --- | --- |
 | `../.github/workflows/docker-image.yml` | Builds the image on every push to `shahina` and pushes `ghcr.io/sarvesh23923/litwatch:<sha>` and `:shahina` |
-| `compose.yaml` | backend, frontend (nginx), websocket, queue-short, queue-long, scheduler, MariaDB, two Redis |
+| `compose.yaml` | frontend, backend, websocket, queue-short, queue-long, scheduler, MariaDB, two Redis (no published ports) |
 | `.env.example` | Settings for `compose.yaml`; copy to `.env` on the server |
 | `merge_site_config.py` | Carries the old site_config.json (encryption key, Adaequare, AI Layer) into the new site |
-| `host-nginx.conf` | Host nginx: TLS for portal.litwatch.in, proxies to the frontend container on 127.0.0.1:8080 |
+| `backup.sh` | Daily backup: 7 days on the droplet, 30 days off-site with rclone |
 
 ```
-internet ──443──> host nginx (TLS) ──> frontend :8080 ──> backend :8000 ──> db, redis
-                                                      └─> websocket :9000
-backend / queue-* / scheduler ──(network litwatch-ai_default)──> litwatch-api:8000 (AI Layer)
-AI Layer ──> https://portal.litwatch.in (unchanged)
+internet --80/443--> devops Traefik (TLS) --(litwatch_frontend)--> frontend :8080 --> backend :8000 --> db, redis
+                                                             +-> websocket :9000
+backend / queue-* / scheduler --(network litwatch-ai_default)--> litwatch-api:8000 (AI Layer)
+AI Layer --> https://portal.litwatch.in
 ```
 
 ## 1. One-time preparation
@@ -29,11 +40,11 @@ AI Layer ──> https://portal.litwatch.in (unchanged)
    ```
 3. Make the folder and settings:
    ```bash
-   mkdir -p ~/litwatch-docker && cd ~/litwatch-docker
-   # copy compose.yaml, .env.example, merge_site_config.py, host-nginx.conf here (scp or git)
+   mkdir -p ~/frappe-bench && cd ~/frappe-bench
+   # copy compose.yaml, .env.example, merge_site_config.py, backup.sh here
    # (a compose.override.yaml from the rehearsal can be deleted: compose.yaml now has the websocket fix)
    cp .env.example .env && chmod 600 .env
-   nano .env            # DB_ROOT_PASSWORD (openssl rand -hex 24), MARIADB_VERSION
+   nano .env            # DB_ROOT_PASSWORD (openssl rand -hex 24), MARIADB_VERSION, SITE_DOMAIN, PROXY_NETWORK
    mariadb --version    # use the same major version in MARIADB_VERSION
    docker network ls | grep litwatch-ai   # must show litwatch-ai_default (else set AI_NETWORK)
    docker compose pull
@@ -55,7 +66,7 @@ cp sites/dev.litwatch.com/site_config.json ~/cutover/old_site_config.json
 ls -lh ~/cutover     # one -database.sql.gz, one -files.tar, one -private-files.tar
 
 # 2.3 Start the containers and create an empty site
-cd ~/litwatch-docker && set -a && . ./.env && set +a
+cd ~/frappe-bench && set -a && . ./.env && set +a
 docker compose up -d
 docker compose exec backend bench new-site $SITE_NAME --mariadb-user-host-login-scope='%' \
   --db-root-password "$DB_ROOT_PASSWORD" --admin-password "$(openssl rand -hex 12)"
@@ -74,10 +85,9 @@ docker compose exec backend bench --site $SITE_NAME migrate
 docker compose exec backend bench --site $SITE_NAME clear-cache
 docker compose restart backend queue-short queue-long scheduler websocket
 
-# 2.6 Point the host nginx at the containers
-sudo mv /etc/nginx/conf.d/frappe-bench.conf ~/cutover/frappe-bench-nginx.conf.bak
-sudo cp host-nginx.conf /etc/nginx/conf.d/litwatch-docker.conf
-sudo nginx -t && sudo systemctl reload nginx
+# 2.6 Hand ports 80/443 to the devops proxy (host nginx stops for good); start it from its own folder
+sudo systemctl disable --now nginx
+(cd /home/devops/litwatch-devops && docker compose up -d)
 
 # 2.7 Keep the old bench from starting again (rollback below puts it back)
 sudo mv /etc/supervisor/conf.d/frappe-bench.conf ~/cutover/frappe-bench-supervisor.conf.bak
@@ -87,7 +97,7 @@ sudo supervisorctl reread && sudo supervisorctl update
 ## 3. Checks
 
 ```bash
-cd ~/litwatch-docker
+cd ~/frappe-bench
 docker compose ps                                     # all Up, configurator Exited (0)
 curl -sI https://portal.litwatch.in/api/method/ping | head -1          # HTTP/2 200
 docker compose exec backend bench --site $SITE_NAME execute frappe.utils.password.get_decrypted_password \
@@ -101,12 +111,11 @@ and load a page that uses the filter APIs.
 ## 4. Rollback (if a check fails)
 
 ```bash
-cd ~/litwatch-docker && docker compose down          # volumes are kept
-sudo rm /etc/nginx/conf.d/litwatch-docker.conf
+cd ~/frappe-bench && docker compose down             # volumes are kept
 sudo mv ~/cutover/frappe-bench-nginx.conf.bak /etc/nginx/conf.d/frappe-bench.conf
 sudo mv ~/cutover/frappe-bench-supervisor.conf.bak /etc/supervisor/conf.d/frappe-bench.conf
 sudo supervisorctl reread && sudo supervisorctl update && sudo supervisorctl start all
-sudo nginx -t && sudo systemctl reload nginx
+sudo systemctl enable --now nginx
 ```
 The old bench and its MariaDB are untouched, so this returns to the state before 2.1. Anything saved in
 Docker after the cut-over is not in the old database. Keep the old bench for a week before removing it.
@@ -116,7 +125,7 @@ Docker after the cut-over is not in the old database. Keep the old bench for a w
 1. PR merged into `shahina` -> the workflow builds and pushes `:shahina` and `:<sha>`.
 2. On the server:
    ```bash
-   cd ~/litwatch-docker
+   cd ~/frappe-bench
    docker compose pull && docker compose up -d
    docker compose exec backend bench --site dev.litwatch.com migrate
    ```
@@ -125,7 +134,7 @@ set the previous sha and run the same two commands.
 
 ## 6. Day to day
 
-| Task | Command (in ~/litwatch-docker) |
+| Task | Command (in ~/frappe-bench) |
 | --- | --- |
 | bench console | `docker compose exec backend bench --site dev.litwatch.com console` |
 | Logs | `docker compose logs -f backend` (or queue-long, scheduler) |

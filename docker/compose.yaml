@@ -1,12 +1,16 @@
-# LitWatch Frappe on Docker (one droplet). Host nginx keeps TLS for portal.litwatch.in and proxies to
-# 127.0.0.1:8080 (the frontend container). Settings come from .env next to this file (see .env.example).
+# LitWatch Frappe on Docker (one droplet). Frappe runs only in containers. HTTPS (ports 80/443, Let's
+# Encrypt) is the devops proxy: Traefik in /home/devops/litwatch-devops/docker-compose.yaml, which also runs
+# the dashboard (litwatch-fe). It finds our frontend on its network litwatch_frontend; frontend is also on
+# our own network so it reaches backend / websocket. Keep this file and .env in ~/frappe-bench (README.md).
 #   docker compose up -d                                   start / update
 #   docker compose exec backend bench --site $SITE_NAME migrate
+# The devops containers share the project name "litwatch", so compose warns about "orphan containers"
+# (litwatch-fe, litwatch-traefik-1): that is expected. Never run with --remove-orphans.
 name: litwatch
 
 x-image: &image
   image: ${IMAGE:?set IMAGE in .env}
-  pull_policy: missing
+  # no pull_policy: with "missing", `docker compose pull` skipped a new image under the same tag
 
 x-bench: &bench
   <<: *image
@@ -75,8 +79,16 @@ services:
       UPSTREAM_REAL_IP_RECURSIVE: "off"
       PROXY_READ_TIMEOUT: "120"
       CLIENT_MAX_BODY_SIZE: 50m
-    ports:
-      - "127.0.0.1:${HTTP_PORT:-8080}:8080"   # only the host nginx can reach it
+    labels:
+      traefik.enable: "true"
+      traefik.http.routers.frontend.rule: Host(`${SITE_DOMAIN:?set SITE_DOMAIN in .env}`)
+      traefik.http.routers.frontend.entrypoints: websecure
+      traefik.http.routers.frontend.tls.certresolver: le
+      traefik.http.services.frontend.loadbalancer.server.port: "8080"
+      traefik.docker.network: ${PROXY_NETWORK:-litwatch_frontend}
+    networks:
+      - default   # backend:8000, websocket:9000
+      - proxy     # the devops Traefik
     depends_on: [backend, websocket]
 
   websocket:
@@ -138,6 +150,10 @@ volumes:
 
 networks:
   default:
+  proxy:
+    # the devops Traefik's network (/home/devops/litwatch-devops)
+    external: true
+    name: ${PROXY_NETWORK:-litwatch_frontend}
   ai:
     # the AI Layer's compose network (docker network ls); Frappe reaches it at http://litwatch-api:8000
     external: true
