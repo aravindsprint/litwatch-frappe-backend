@@ -208,14 +208,14 @@ def add_to_scope(business_id):
 	"""Make a just-created Business visible for the rest of this request."""
 	cache = getattr(frappe.local, _CACHE, None) or {}
 	for key, scope in cache.items():
-		if key[0] != "gstins" and scope is not None and str(business_id) not in scope:
+		if isinstance(key, tuple) and key[0] != "gstins" and scope is not None and str(business_id) not in scope:
 			scope.append(str(business_id))
 
 
 def add_gstin_to_scope(gstin):
 	cache = getattr(frappe.local, _CACHE, None) or {}
 	for key, gstins in cache.items():
-		if key[0] == "gstins" and gstins is not None and gstin not in gstins:
+		if isinstance(key, tuple) and key[0] == "gstins" and gstins is not None and gstin not in gstins:
 			gstins.append(gstin)
 
 
@@ -236,6 +236,53 @@ def gstin_filter():
 	return None if mine is None else ["in", mine or ["__none__"]]
 
 
+# ---------------------------------------------------------------------------
+# Notices nobody's list shows (temporary uploads), and notices a client login never sees (filed
+# under a Business that does not own their GSTIN: litwatch/notice_ownership.py)
+# ---------------------------------------------------------------------------
+def _notice_has(column):
+	try:
+		return frappe.db.has_column("Notice", column)
+	except Exception:
+		return False
+
+
+def hide_misfiled():
+	"""True when this request may not see misfiled notices (any request scoped to a GST User)."""
+	return get_scope() is not None and _notice_has("business_mismatch")
+
+
+def notice_exclusion_filters():
+	"""get_all filters every notice list / count adds: no temporary uploads, and for a scoped
+	request no misfiled notices."""
+	out = []
+	if _notice_has("is_temporary"):
+		out.append(["is_temporary", "=", 0])
+	if hide_misfiled():
+		out.append(["business_mismatch", "=", 0])
+	return out
+
+
+def notice_exclusion_sql(table="`tabNotice`"):
+	"""The same as SQL (always a valid condition)."""
+	parts = []
+	if _notice_has("is_temporary"):
+		parts.append(f"IFNULL({table}.`is_temporary`, 0) = 0")
+	if hide_misfiled():
+		parts.append(f"IFNULL({table}.`business_mismatch`, 0) = 0")
+	return " AND ".join(parts) or "1=1"
+
+
+def misfiled_notices():
+	"""Names of misfiled notices this request may not see ([] when it may)."""
+	if not hide_misfiled():
+		return []
+	cache = _cache()
+	if "misfiled" not in cache:
+		cache["misfiled"] = frappe.get_all("Notice", filters={"business_mismatch": 1}, pluck="name", limit_page_length=0)
+	return cache["misfiled"]
+
+
 def visible_notices():
 	"""Names of the Notices an Individual may see, or None (no extra limit). For list APIs that use
 	get_all (no permission query): add ["name", "in", ...] to their filters."""
@@ -244,13 +291,14 @@ def visible_notices():
 		return None
 	scope = get_scope() or []
 	names = set()
+	extra = notice_exclusion_filters()
 	if mine:
-		names |= set(frappe.get_all("Notice", filters={"gstin": ["in", mine]}, pluck="name", limit_page_length=0))
+		names |= set(frappe.get_all("Notice", filters=[["gstin", "in", mine], *extra], pluck="name", limit_page_length=0))
 	if scope:
 		names |= set(
 			frappe.get_all(
 				"Notice",
-				filters={"business_id": ["in", scope], "gstin": ["is", "not set"]},
+				filters=[["business_id", "in", scope], ["gstin", "is", "not set"], *extra],
 				pluck="name",
 				limit_page_length=0,
 			)
@@ -361,9 +409,17 @@ def doc_in_scope(doc):
 			return doc.name in mine or (doc.is_new() and str(doc.business_id or "") in scope)
 		return str(doc.business_id or "") in scope
 	if dt == "Notice":
+		if doc.get("business_mismatch") and _notice_has("business_mismatch"):
+			return False  # filed under a Business that does not own its GSTIN
 		return notice_allowed(doc.get("business_id"), doc.get("gstin"), scope)
+	if dt == "Payment" and doc.get("notice") and doc.notice in misfiled_notices():
+		return False
 	if dt == "Payment" and mine is not None and doc.get("gstin"):
 		return str(doc.client or "") in scope and str(doc.gstin).upper() in mine
+	if dt == "App Notification":
+		return notification_allowed(doc)
+	if dt in ("GST Sync Log", "GST OTP Request"):
+		return bool(doc.get("gstin")) and gstin_allowed(doc.gstin)
 	if dt in ("Payment", "Review Queue Item", "Client Document", "Audit Log"):
 		return str(doc.get("client") or "") in scope
 	if dt == "GST User":
@@ -371,6 +427,16 @@ def doc_in_scope(doc):
 	if dt == "Adaequare Settings":
 		return str(doc.get("business") or doc.name or "") in scope
 	return True
+
+
+def check_delete(doc, method=None):
+	"""on_trash for every doctype (hooks.py). frappe.delete_doc checks no permission at all when the
+	user is Administrator, which is the frontend's shared API key: without this, DELETE
+	/api/resource/<doctype>/<name> removed any tenant's record whatever X-LitWatch-GST-User said
+	(security review 24 Dec 2026, finding 1, write path). Code that deletes on purpose passes
+	ignore_permissions=True and is not affected."""
+	if not doc_in_scope(doc):
+		frappe.throw(_("Not permitted to delete {0} {1}").format(_(doc.doctype), doc.name), frappe.PermissionError)
 
 
 def has_permission(doc, ptype=None, user=None, debug=False):
@@ -409,6 +475,16 @@ def gstin_query(user=None, doctype=None):
 
 
 def notice_query(user=None, doctype=None):
+	"""Scope condition, plus: never temporary uploads, and for a scoped request never misfiled notices."""
+	return _and(_notice_scope_query(), notice_exclusion_sql())
+
+
+def _and(*parts):
+	parts = [p for p in parts if p and p != "1=1"]
+	return " and ".join(f"({p})" for p in parts)
+
+
+def _notice_scope_query():
 	mine = get_gstin_scope()
 	if mine is not None:
 		return "({} or (ifnull(`tabNotice`.`gstin`, '') = '' and {}))".format(
@@ -432,6 +508,9 @@ def payment_query(user=None, doctype=None):
 	mine = get_gstin_scope()
 	if mine is not None:
 		cond = "({} and (ifnull(`tabPayment`.`gstin`, '') = '' or {}))".format(cond, _in("`tabPayment`.`gstin`", mine))
+	hidden = misfiled_notices()
+	if hidden:  # payments of a notice filed under the wrong Business
+		cond = _and(cond, "ifnull(`tabPayment`.`notice`, '') = '' or not {}".format(_in("`tabPayment`.`notice`", hidden)))
 	return cond
 
 
@@ -458,3 +537,37 @@ def gst_otp_request_query(user=None, doctype=None):
 def adaequare_settings_query(user=None, doctype=None):
 	# one record per Business, named by the Business ID
 	return _cond(lambda s: _in("`tabAdaequare Settings`.`name`", s))
+
+
+# ---------------------------------------------------------------------------
+# App Notification: a scoped request reads only its own GST User's notifications, and only those
+# about its own Businesses (security review, finding 6). Firm staff accounts that are also GST Users
+# receive firm-wide approval notifications; on the client dashboard those stay hidden.
+# ---------------------------------------------------------------------------
+def notification_allowed(doc):
+	if get_scope() is None:
+		return True
+	me = (scope_user() or "").lower()
+	if (doc.get("user") or "").lower() != me:
+		return False
+	client = doc.get("client")
+	if client and not business_allowed(client):
+		return False
+	if doc.get("reference_doctype") == "Notice" and doc.get("reference_name") in misfiled_notices():
+		return False
+	return True
+
+
+def app_notification_query(user=None, doctype=None):
+	scope = get_scope()
+	if scope is None:
+		return ""
+	t = "`tabApp Notification`"
+	parts = [
+		f"lower({t}.`user`) = {frappe.db.escape((scope_user() or '').lower())}",
+		f"(ifnull({t}.`client`, '') = '' or {_in(f'{t}.`client`', scope)})",
+	]
+	hidden = misfiled_notices()
+	if hidden:
+		parts.append(f"not ({t}.`reference_doctype` = 'Notice' and {_in(f'{t}.`reference_name`', hidden)})")
+	return " and ".join(parts)

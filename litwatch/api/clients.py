@@ -107,13 +107,13 @@ def get_clients(gstUser=None):
 	if visible is None:
 		counts = dict(
 			frappe.db.sql(
-				"""SELECT business_id, COUNT(*) FROM `tabNotice`
-				WHERE IFNULL(business_id, '') != '' GROUP BY business_id"""
+				f"""SELECT business_id, COUNT(*) FROM `tabNotice`
+				WHERE IFNULL(business_id, '') != '' AND {scope.notice_exclusion_sql()} GROUP BY business_id"""
 			)
 		)
 		monthly_rows = frappe.db.sql(
-			"""SELECT business_id, DATE_FORMAT(creation, '%%Y-%%m'), COUNT(*) FROM `tabNotice`
-			WHERE IFNULL(business_id, '') != '' AND creation BETWEEN %s AND %s
+			f"""SELECT business_id, DATE_FORMAT(creation, '%%Y-%%m'), COUNT(*) FROM `tabNotice`
+			WHERE IFNULL(business_id, '') != '' AND {scope.notice_exclusion_sql()} AND creation BETWEEN %s AND %s
 			GROUP BY business_id, DATE_FORMAT(creation, '%%Y-%%m')""",
 			(f"{window_start} 00:00:00", f"{window_end} 23:59:59"),
 		)

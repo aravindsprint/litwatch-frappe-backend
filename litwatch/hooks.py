@@ -275,6 +275,7 @@ permission_query_conditions = {
 	"GST Sync Log": "litwatch.scope.gst_sync_log_query",
 	"GST OTP Request": "litwatch.scope.gst_otp_request_query",
 	"Adaequare Settings": "litwatch.scope.adaequare_settings_query",
+	"App Notification": "litwatch.scope.app_notification_query",
 }
 
 has_permission = {
@@ -287,12 +288,15 @@ has_permission = {
 	"Audit Log": "litwatch.scope.has_permission",
 	"GST User": "litwatch.scope.has_permission",
 	"Adaequare Settings": "litwatch.scope.has_permission",
+	"App Notification": "litwatch.scope.has_permission",
 }
 
 # ---------------------------------------------------------------------------
 # App Notifications (litwatch/notification_events.py, litwatch/notification_jobs.py)
 # ---------------------------------------------------------------------------
 doc_events = {
+	# a scoped request may delete only its own records (Administrator skips Frappe's own check)
+	"*": {"on_trash": "litwatch.scope.check_delete"},
 	"Notice": {
 		"after_insert": "litwatch.notification_events.notice_after_insert",
 		"on_update": "litwatch.notification_events.notice_on_update",
@@ -323,7 +327,11 @@ before_request = ["litwatch.usage.before_request"]
 after_request = ["litwatch.usage.after_request"]
 
 scheduler_events = {
-	"daily": ["litwatch.usage.delete_old_api_calls"],
+	"daily": [
+		"litwatch.usage.delete_old_api_calls",
+		# temporary uploads (reference lookup) not kept or merged within 7 days
+		"litwatch.api.reference_lookup.delete_stale_temporary_notices",
+	],
 	"cron": {
 		# 08:30 every day (system time zone): deadlines, consent expiry, morning digest
 		"30 8 * * *": ["litwatch.notification_jobs.run_daily"],

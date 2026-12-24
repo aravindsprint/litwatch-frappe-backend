@@ -68,6 +68,10 @@ class Business(Document):
 				gstin_status.sync_auto_status(gstin)
 
 	def on_trash(self):
+		# scope first, before anything below changes related records (litwatch/scope.py)
+		from litwatch.scope import check_delete
+
+		check_delete(self)
 		me = str(self.name)
 		for row in self.get("gstins") or []:
 			if str(frappe.db.get_value("GSTIN", row.gstin, "business_id") or "") == me:
