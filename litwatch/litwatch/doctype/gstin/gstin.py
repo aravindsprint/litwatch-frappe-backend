@@ -54,6 +54,10 @@ class GSTIN(Document):
 			add_to_business(new, self.name)
 
 	def on_trash(self):
+		# scope first, before anything below changes related records (litwatch/scope.py)
+		from litwatch.scope import check_delete
+
+		check_delete(self)
 		if self.business_id:
 			remove_from_business(str(self.business_id), self.name)
 

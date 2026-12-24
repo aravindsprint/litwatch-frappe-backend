@@ -282,8 +282,8 @@ def get_gstin_connections():
 	}
 	notice_counts = dict(
 		frappe.db.sql(
-			"""SELECT gstin, COUNT(*) FROM `tabNotice`
-			WHERE IFNULL(gstin, '') != '' GROUP BY gstin"""
+			f"""SELECT gstin, COUNT(*) FROM `tabNotice`
+			WHERE IFNULL(gstin, '') != '' AND {scope.notice_exclusion_sql()} GROUP BY gstin"""
 		)
 	)
 
@@ -873,7 +873,8 @@ def get_sync_usage():
 	if my_gstins is not None:
 		notice_filters["gstin"] = ["in", my_gstins or ["__none__"]]
 		log_filters["gstin"] = ["in", my_gstins or ["__none__"]]
-	notices_this_week = frappe.db.count("Notice", filters=notice_filters)
+	notices_this_week = frappe.db.count(
+		"Notice", filters=[[k, *v] for k, v in notice_filters.items()] + scope.notice_exclusion_filters())
 
 	skipped_runs = frappe.db.count("GST Sync Log", filters=log_filters)
 

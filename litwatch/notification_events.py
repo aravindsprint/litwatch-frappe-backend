@@ -55,9 +55,17 @@ def _ref(doc, business_id):
 # ---------------------------------------------------------------------------
 # Notices
 # ---------------------------------------------------------------------------
+def _quiet_notice(doc):
+	"""No client notifications for a temporary upload (reference lookup) or a notice filed under a
+	Business that does not own its GSTIN (litwatch/notice_ownership.py)."""
+	return bool(doc.get("is_temporary") or doc.get("business_mismatch"))
+
+
 def notice_after_insert(doc, method=None):
 	if doc.flags.from_sync:
 		return  # a sync sends one summary notification instead (litwatch.api.gstin)
+	if _quiet_notice(doc):
+		return
 	business_id = notice_business(doc)
 	notify(
 		business_users(business_id, doc.get("gstin")),
@@ -73,6 +81,12 @@ def notice_after_insert(doc, method=None):
 def notice_on_update(doc, method=None):
 	before = _before(doc)
 	if not before:
+		return
+	if _quiet_notice(doc):
+		return
+	if before.get("is_temporary") or before.get("business_mismatch"):
+		# a temporary upload kept as a new case, or a misfiled notice put right: announce it now
+		notice_after_insert(doc)
 		return
 	business_id = notice_business(doc)
 	users = business_users(business_id, doc.get("gstin"))

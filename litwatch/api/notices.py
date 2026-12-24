@@ -133,7 +133,7 @@ def get_client_notices(
 	if business_gstins and has("gstin"):
 		or_filters.append(["gstin", "in", business_gstins])
 
-	filters = []
+	filters = scope.notice_exclusion_filters()  # no temporary uploads; no misfiled notices for clients
 	visible = scope.visible_notices()
 	if visible is not None:
 		filters.append(["name", "in", visible or ["__none__"]])
