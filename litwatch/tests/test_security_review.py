@@ -217,13 +217,25 @@ class TestSecurityReview(FrappeTestCase):
 		about_v = note(INDIVIDUAL, self.v)  # e.g. "GSTIN V waiting for verification" to a staff account
 		about_misfiled = note(INDIVIDUAL, self.a, self.misfiled)
 		someone_else = note(CONSULTANT, self.v)
-		as_gst_user(INDIVIDUAL)
-		self.assertEqual(
-			{ok},
-			self.listed(
-				"App Notification", filters={"name": ["in", [ok, about_v, about_misfiled, someone_else]]}
-			),
+		about_payment = (
+			frappe.get_doc(
+				{
+					"doctype": "App Notification",
+					"user": INDIVIDUAL,
+					"title": "Payment recorded",
+					"kind": "payment",
+					"client": self.a,
+					"reference_doctype": "Payment",
+					"reference_name": self.pay,
+				}
+			)
+			.insert(ignore_permissions=True)
+			.name
 		)
+		as_gst_user(INDIVIDUAL)
+		names = [ok, about_v, about_misfiled, someone_else, about_payment]
+		self.assertEqual({ok}, self.listed("App Notification", filters={"name": ["in", names]}))
+		self.assertFalse(frappe.get_doc("App Notification", about_payment).has_permission("read"))
 		self.assertFalse(frappe.get_doc("App Notification", someone_else).has_permission("write"))
 		with self.assertRaises(frappe.PermissionError):
 			frappe.get_doc(
