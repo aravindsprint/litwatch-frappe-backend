@@ -555,7 +555,20 @@ def notification_allowed(doc):
 		return False
 	if doc.get("reference_doctype") == "Notice" and doc.get("reference_name") in misfiled_notices():
 		return False
+	if doc.get("reference_doctype") == "Payment" and doc.get("reference_name") in misfiled_payments():
+		return False
 	return True
+
+
+def misfiled_payments():
+	"""Payments recorded against a misfiled notice ([] when the request may see them)."""
+	hidden = misfiled_notices()
+	if not hidden:
+		return []
+	cache = _cache()
+	if "misfiled_payments" not in cache:
+		cache["misfiled_payments"] = frappe.get_all("Payment", filters={"notice": ["in", hidden]}, pluck="name")
+	return cache["misfiled_payments"]
 
 
 def app_notification_query(user=None, doctype=None):
@@ -570,4 +583,7 @@ def app_notification_query(user=None, doctype=None):
 	hidden = misfiled_notices()
 	if hidden:
 		parts.append(f"not ({t}.`reference_doctype` = 'Notice' and {_in(f'{t}.`reference_name`', hidden)})")
+	payments = misfiled_payments()
+	if payments:
+		parts.append(f"not ({t}.`reference_doctype` = 'Payment' and {_in(f'{t}.`reference_name`', payments)})")
 	return " and ".join(parts)
