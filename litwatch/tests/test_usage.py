@@ -124,6 +124,12 @@ class TestUsage(FrappeTestCase):
 		with self.assertRaises(frappe.ValidationError):
 			usage_api.get_ai_usage(group_by="nonsense")
 
+	def test_business_label_matches_integer_names(self):
+		# Business names are integers; grouped row keys are strings
+		with patch.object(usage_api.frappe, "get_all", return_value=[(34, "VCOLLAB ETIQUETTE")]):
+			self.assertEqual({"34": "VCOLLAB ETIQUETTE"}, usage_api._labels("business", ["34"]))
+		self.assertEqual({}, usage_api._labels("action", ["draft"]))
+
 	@patch("litwatch.api.ai.requests.request")
 	def test_proxy_records_a_row(self, req):
 		from litwatch.api import ai

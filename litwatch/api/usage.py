@@ -117,16 +117,17 @@ def _labels(group_by, keys):
 	if not keys:
 		return {}
 	if group_by == "business":
-		return dict(
-			frappe.get_all(
-				"Business", filters={"name": ["in", keys]}, fields=["name", "business_name"], as_list=True
-			)
+		rows = frappe.get_all(
+			"Business", filters={"name": ["in", keys]}, fields=["name", "business_name"], as_list=True
 		)
-	if group_by == "user":
-		return dict(
-			frappe.get_all("User", filters={"name": ["in", keys]}, fields=["name", "full_name"], as_list=True)
+	elif group_by == "user":
+		rows = frappe.get_all(
+			"User", filters={"name": ["in", keys]}, fields=["name", "full_name"], as_list=True
 		)
-	return {}
+	else:
+		return {}
+	# Business names are integers (autoincrement) but the row keys are strings
+	return {str(name): label for name, label in rows}
 
 
 def _grouped(doctype, groups, group_by, default, select, cond, values, order="calls desc", limit=0):
