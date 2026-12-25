@@ -40,6 +40,7 @@ def _cleanup():
 		frappe.db.delete("Payment", {"client": ["in", businesses]})
 		frappe.db.delete("GST User Business", {"business": ["in", businesses]})
 		frappe.db.delete("Business", {"name": ["in", businesses]})
+	frappe.db.delete("Series", {"name": ["like", "SECRL-%"]})
 	frappe.db.delete("GSTIN User", {"parent": ["in", [GSTIN_A, GSTIN_V]]})
 	frappe.db.delete("GSTIN", {"name": ["in", [GSTIN_A, GSTIN_V]]})
 	for email in (INDIVIDUAL, CONSULTANT):
@@ -296,10 +297,16 @@ class TestReferenceLookup(FrappeTestCase):
 		as_gst_user(None)
 		_cleanup()
 		cls.a = str(
-			frappe.get_doc({"doctype": "Business", "business_name": f"{PREFIX} RL"})
+			frappe.get_doc({"doctype": "Business", "business_name": f"{PREFIX} RL", "short_name": "SECRL"})
 			.insert(ignore_permissions=True)
 			.name
 		)
+		cls.b = str(
+			frappe.get_doc({"doctype": "Business", "business_name": f"{PREFIX} RL2"})  # no short name
+			.insert(ignore_permissions=True)
+			.name
+		)
+		frappe.db.delete("Series", {"name": ["like", "SECRL-%"]})
 		cls.made_field = False
 		if not frappe.get_meta("Notice").has_field("proceeding_documents"):  # a Custom Field on production
 			frappe.get_doc(
@@ -410,19 +417,93 @@ class TestReferenceLookup(FrappeTestCase):
 		f = frappe.get_doc("File", {"file_url": new_url, "attached_to_name": case.name})
 		self.assertTrue(f.exists_on_disk())  # still there after the temporary Notice was deleted
 
-	def test_promote_renames_a_temporary_series(self):
-		temp = self._temp({}, name="SECTMP-0001")
-		out = reference_lookup.promote_notice(temp.name)
-		self.assertEqual("SECTMP-0001", out["renamed_from"])
-		doc = frappe.get_doc("Notice", out["notice"])
-		self.assertEqual(0, doc.is_temporary)
-		self.assertFalse(doc.name.startswith("SECTMP"))
+	def test_scn_finds_its_drc01a_case(self):
+		case = _notice(self.a, drc01a_reference="ZD3309250000123")
+		scn_case = _notice(self.a, drc01_reference="ZD3311250000456")
+		both = _notice(self.a, drc01a_reference="ZD3309250000123", drc01_reference="ZD3311250000456")
+		found = reference_lookup.find_matching_notices(
+			"ZD3311250000456", "DRC-01", self.a, cited_reference="ZD3309250000123"
+		)
+		self.assertEqual([case.name, scn_case.name, both.name], [m["name"] for m in found["matches"]])
+		self.assertEqual(["drc01_reference", "drc01a_reference"], found["fields"])
+		self.assertEqual(
+			["drc01_reference", "drc01a_reference"],
+			next(m for m in found["matches"] if m["name"] == both.name)["matched_on"],
+		)
+		not_printed = reference_lookup.find_matching_notices(
+			client_key=self.a, cited_reference="ZD3309250000123"
+		)
+		self.assertEqual({case.name, both.name}, {m["name"] for m in not_printed["matches"]})
+		self.assertEqual([], reference_lookup.find_matching_notices(client_key=self.a)["matches"])
 
-	def test_promote_keeps_usual_name(self):
-		temp = self._temp({})
-		out = reference_lookup.promote_notice(temp.name)
-		self.assertEqual(temp.name, out["notice"])
-		self.assertIsNone(out["renamed_from"])
+	def test_promote_names_the_case(self):
+		def upload(**values):
+			t = self._temp({}, name=f"TMP-SEC-{frappe.generate_hash(length=6)}")
+			for k, v in values.items():
+				t.set(k, v)
+			t.save(ignore_permissions=True)
+			return t
+
+		first = upload(
+			gstin="33SECRL1234A1ZE", notice_type="DRC", notice=json.dumps({"issue_date": "2025-09-09"})
+		)
+		out = reference_lookup.promote_notice(first.name)
+		self.assertEqual("SECRL-1ZE-DRC-25-26-001", out["notice"])
+		self.assertEqual(first.name, out["renamed_from"])
+		self.assertEqual(0, frappe.db.get_value("Notice", out["notice"], "is_temporary"))
+		# the counter is shared by all types; the year comes from the lookup's issue date
+		asmt = upload(
+			notice_type="ASMT",
+			reference_lookup=json.dumps({"gstin": "33SECRL1234A1ZE", "issue_date": "2026-01-10"}),
+		)
+		self.assertEqual("SECRL-1ZE-ASMT-25-26-002", reference_lookup.promote_notice(asmt.name)["notice"])
+		other = upload(
+			taxpayer=json.dumps({"gstin": "33SECRL1234A7ZQ"}), notice=json.dumps({"issue_date": "2026-04-02"})
+		)
+		self.assertEqual("SECRL-7ZQ-OTH-26-27-001", reference_lookup.promote_notice(other.name)["notice"])
+		# usage rows follow the rename
+		logged = upload(gstin="33SECRL1234A1ZE")
+		frappe.get_doc(
+			{
+				"doctype": "AI Usage Log",
+				"notice": logged.name,
+				"action": "reference_lookup",
+				"status": "Success",
+			}
+		).insert(ignore_permissions=True)
+		renamed = reference_lookup.promote_notice(logged.name)["notice"]
+		self.assertEqual(1, frappe.db.count("AI Usage Log", {"notice": renamed}))
+		frappe.db.delete("AI Usage Log", {"notice": renamed})
+
+	def test_promote_refused_without_short_name_or_gstin(self):
+		no_gstin = self._temp({}, name="TMP-SEC-NOGSTIN")
+		with self.assertRaises(frappe.ValidationError):
+			reference_lookup.promote_notice(no_gstin.name)
+		self.assertEqual(1, frappe.db.get_value("Notice", no_gstin.name, "is_temporary"))
+		t = frappe.get_doc(
+			{
+				"doctype": "Notice",
+				"client_id": "Administrator",
+				"business_id": self.b,
+				"is_temporary": 1,
+				"gstin": "33SECRL1234A1ZE",
+			}
+		).insert(ignore_permissions=True)
+		with self.assertRaises(frappe.ValidationError):
+			reference_lookup.promote_notice(t.name)
+		self.assertEqual(1, frappe.db.get_value("Notice", t.name, "is_temporary"))
+
+	def test_short_name_rules(self):
+		b = frappe.get_doc("Business", self.b)
+		for bad in ("A", "TOOLONG7", "AB C", "SECRL"):  # too short, too long, space, taken
+			b.short_name = bad
+			with self.assertRaises(frappe.ValidationError):
+				b.save(ignore_permissions=True)
+			b.reload()
+		b.short_name = "secr2"
+		b.save(ignore_permissions=True)
+		self.assertEqual("SECR2", b.short_name)  # upper-cased
+		frappe.db.set_value("Business", self.b, "short_name", None)
 
 	def test_discard_and_daily_cleanup(self):
 		t1, t2, t3 = self._temp({}), self._temp({}), self._temp({})

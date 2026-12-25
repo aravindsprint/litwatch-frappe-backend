@@ -37,7 +37,7 @@ class Notice(Document):
 		"""GET /api/resource/Notice/<name> leaves out fields that are null. The Litwatch API checks
 		that the reference-lookup fields exist by finding them in that answer, so they are stored as
 		"" / {} instead of null."""
-		for field in ("drc01a_reference", "drc01_reference"):
+		for field in ("drc01a_reference", "drc01_reference", "notice_type", "notice_form"):
 			if self.meta.has_field(field) and self.get(field) is None:
 				self.set(field, "")
 		if self.meta.has_field("reference_lookup") and not self.get("reference_lookup"):

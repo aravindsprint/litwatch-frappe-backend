@@ -177,10 +177,12 @@ def compute(doc):
 	prepared = dash._prepare(row, states)
 	issue = dash._date(dash._first(row, dash.ISSUE_DATE_KEYS)) or doc.get("notice_issue_date")
 	risk = prepared["risk"]
+	form = (doc.get("notice_form") or "").strip() or fact.notice_type  # written by the Litwatch API
+	family = (doc.get("notice_type") or "").strip() or family_of(form)
 	return {
 		"list_gstin": fact.gstin or gstin,
-		"list_form": fact.notice_type,
-		"list_family": family_of(fact.notice_type),
+		"list_form": form,
+		"list_family": family,
 		"list_fy": fact.fy,
 		"list_fys": ("," + ",".join(fact.fys) + ",") if fact.fys else None,
 		"list_issue_date": issue or None,

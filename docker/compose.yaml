@@ -59,7 +59,7 @@ services:
       FRAPPE_REDIS_QUEUE: redis://redis-queue:6379
       GUNICORN_WORKERS: ${GUNICORN_WORKERS:-2}
       GUNICORN_THREADS: ${GUNICORN_THREADS:-4}
-      GUNICORN_TIMEOUT: "120"
+      GUNICORN_TIMEOUT: "210"  # above the AI proxy's 180 s
     networks: [default, ai]
 
   frontend:
@@ -77,7 +77,7 @@ services:
       UPSTREAM_REAL_IP_ADDRESS: 172.16.0.0/12
       UPSTREAM_REAL_IP_HEADER: X-Forwarded-For
       UPSTREAM_REAL_IP_RECURSIVE: "off"
-      PROXY_READ_TIMEOUT: "120"
+      PROXY_READ_TIMEOUT: "210"  # above the AI proxy's 180 s
       CLIENT_MAX_BODY_SIZE: 50m
     labels:
       traefik.enable: "true"
