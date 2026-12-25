@@ -33,3 +33,4 @@ litwatch.patches.ai_usage_total_tokens
 litwatch.patches.notice_list_fields
 litwatch.patches.gst_sync_log_trigger
 litwatch.patches.gst_sync_log_triggered_by
+litwatch.patches.notice_intake_followup
