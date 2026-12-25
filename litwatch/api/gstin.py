@@ -4,6 +4,7 @@ import base64
 from contextlib import contextmanager
 import hashlib
 import json
+import time
 from datetime import datetime
 
 import frappe
@@ -517,7 +518,15 @@ def reject_gstin_connection(gstin=None, reason=None):
 # ---------------------------------------------------------------------------
 # Sync core (shared by "Sync now" and "Run all")
 # ---------------------------------------------------------------------------
+def _start_sync(trigger="manual"):
+	"""Remember when and how this sync started, for its GST Sync Log row."""
+	frappe.local.litwatch_sync = {"started": time.monotonic(), "trigger": trigger}
+
+
 def _write_sync_log(gstin, seen, found, status, sync_run=None, error=None):
+	started = getattr(frappe.local, "litwatch_sync", None) or {}
+	duration = round(time.monotonic() - started["started"], 1) if started.get("started") else None
+	user = frappe.session.user if getattr(frappe.local, "session", None) else None
 	frappe.get_doc(
 		{
 			"doctype": "GST Sync Log",
@@ -528,6 +537,9 @@ def _write_sync_log(gstin, seen, found, status, sync_run=None, error=None):
 			"status": status,
 			"sync_run": sync_run,
 			"error": error,
+			"trigger": started.get("trigger") or "manual",
+			"triggered_by": user if user and user != "Guest" else None,
+			"duration_seconds": duration,
 		}
 	).insert(ignore_permissions=True)
 
@@ -744,6 +756,7 @@ def sync_gstin_notices(gstin=None):
 	if reg.consent_status != "active":
 		frappe.throw(_("GSTIN {0} has no active consent. Connect it first.").format(gstin))
 
+	_start_sync("manual")
 	with _portal_errors_shown():
 		try:
 			result = _sync_one(reg)
@@ -756,8 +769,9 @@ def sync_gstin_notices(gstin=None):
 			raise
 
 
-def run_sync_job(gstin, run_id=None):
+def run_sync_job(gstin, run_id=None, trigger="manual"):
 	"""Background job queued by run_all_gstin_sync. Not whitelisted."""
+	_start_sync(trigger)
 	if run_id:
 		frappe.db.sql(
 			"UPDATE `tabSync Run` SET status = 'running' WHERE name = %s AND status = 'queued'",

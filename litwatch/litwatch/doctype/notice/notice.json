@@ -50,7 +50,21 @@
   "drc01a_reference",
   "drc01_reference",
   "column_break_reference",
-  "reference_lookup"
+  "reference_lookup",
+  "list_columns_section",
+  "list_issue_date",
+  "list_due_date",
+  "list_gstin",
+  "list_form",
+  "list_family",
+  "list_column_break",
+  "list_fy",
+  "list_fys",
+  "list_amount",
+  "list_risk",
+  "list_state",
+  "list_section",
+  "list_status"
  ],
  "fields": [
   {
@@ -322,12 +336,106 @@
    "label": "Reference Lookup",
    "read_only": 1,
    "description": "The last answer of the Litwatch reference lookup."
+  },
+  {
+   "fieldname": "list_columns_section",
+   "fieldtype": "Section Break",
+   "label": "List columns",
+   "collapsible": 1,
+   "description": "Copies of values inside the JSON fields, kept on every save so lists can sort and filter on them (litwatch/notice_listing.py)"
+  },
+  {
+   "fieldname": "list_issue_date",
+   "fieldtype": "Date",
+   "label": "Issue Date",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "list_due_date",
+   "fieldtype": "Date",
+   "label": "Due Date",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "list_gstin",
+   "fieldtype": "Data",
+   "label": "List GSTIN",
+   "length": 15,
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "list_form",
+   "fieldtype": "Data",
+   "label": "Form",
+   "read_only": 1
+  },
+  {
+   "fieldname": "list_family",
+   "fieldtype": "Data",
+   "label": "Form Family",
+   "length": 20,
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "list_column_break",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "list_fy",
+   "fieldtype": "Data",
+   "label": "FY",
+   "length": 10,
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "list_fys",
+   "fieldtype": "Small Text",
+   "label": "FYs",
+   "read_only": 1
+  },
+  {
+   "fieldname": "list_amount",
+   "fieldtype": "Currency",
+   "label": "Demand Amount",
+   "read_only": 1
+  },
+  {
+   "fieldname": "list_risk",
+   "fieldtype": "Data",
+   "label": "Risk",
+   "length": 20,
+   "read_only": 1
+  },
+  {
+   "fieldname": "list_state",
+   "fieldtype": "Data",
+   "label": "State",
+   "read_only": 1
+  },
+  {
+   "fieldname": "list_section",
+   "fieldtype": "Data",
+   "label": "Section",
+   "read_only": 1
+  },
+  {
+   "fieldname": "list_status",
+   "fieldtype": "Data",
+   "label": "Work Status",
+   "length": 20,
+   "read_only": 1,
+   "search_index": 1
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-24 22:45:00.000000",
+ "modified": "2026-12-25 17:00:00.000000",
  "modified_by": "Administrator",
  "module": "Litwatch",
  "name": "Notice",
