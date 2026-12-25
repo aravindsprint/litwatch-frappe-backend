@@ -26,6 +26,10 @@ class Notice(Document):
 		from litwatch.notice_ownership import set_taxpayer_fields
 
 		set_taxpayer_fields(self)
+		# sortable copies of values inside the JSON fields (litwatch/notice_listing.py)
+		from litwatch.notice_listing import set_list_fields
+
+		set_list_fields(self)
 		self._check_temporary()
 		self._keep_lookup_fields_visible()
 

@@ -12,7 +12,10 @@
   "found",
   "status",
   "sync_run",
-  "error"
+  "error",
+  "trigger",
+  "triggered_by",
+  "duration_seconds"
  ],
  "fields": [
   {
@@ -20,13 +23,15 @@
    "fieldtype": "Link",
    "in_list_view": 1,
    "label": "GSTIN",
-   "options": "GSTIN"
+   "options": "GSTIN",
+   "search_index": 1
   },
   {
    "fieldname": "sync_time",
    "fieldtype": "Datetime",
    "in_list_view": 1,
-   "label": "Sync Time"
+   "label": "Sync Time",
+   "search_index": 1
   },
   {
    "fieldname": "seen",
@@ -43,7 +48,8 @@
    "fieldtype": "Select",
    "in_list_view": 1,
    "label": "Status",
-   "options": "ok\nfailed\nskipped"
+   "options": "ok\nfailed\nskipped",
+   "search_index": 1
   },
   {
    "fieldname": "sync_run",
@@ -55,12 +61,34 @@
    "fieldname": "error",
    "fieldtype": "Small Text",
    "label": "Error"
+  },
+  {
+   "fieldname": "trigger",
+   "fieldtype": "Select",
+   "label": "Trigger",
+   "options": "manual\nscheduled",
+   "default": "manual",
+   "search_index": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "triggered_by",
+   "fieldtype": "Link",
+   "label": "Triggered By",
+   "options": "User"
+  },
+  {
+   "fieldname": "duration_seconds",
+   "fieldtype": "Float",
+   "label": "Duration (seconds)",
+   "precision": "1"
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-10-01 21:00:00.000000",
+ "modified": "2026-12-25 17:00:00.000000",
  "modified_by": "Administrator",
  "module": "Litwatch",
  "name": "GST Sync Log",
