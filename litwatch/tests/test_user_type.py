@@ -92,10 +92,12 @@ class TestUserType(FrappeTestCase):
 		self.assertEqual({G1}, self.names("GSTIN") & set(GSTINS))
 		self.assertEqual({self.n1, self.n3}, self.names("Notice") & {self.n1, self.n2, self.n3, self.n4})
 		self.assertEqual({self.p1, self.p3}, self.names("Payment") & {self.p1, self.p2, self.p3})
-		self.assertTrue(frappe.has_permission("Notice", "read", self.n1))
-		self.assertFalse(frappe.has_permission("Notice", "read", self.n2))
-		self.assertFalse(frappe.has_permission("GSTIN", "read", G2))
-		self.assertFalse(frappe.has_permission("Payment", "read", self.p2))
+		# the document's own check: frappe.has_permission() allows everything for Administrator (the
+		# frontend's shared key), the controllers' has_permission apply the GST User's scope
+		self.assertTrue(frappe.get_doc("Notice", self.n1).has_permission("read"))
+		self.assertFalse(frappe.get_doc("Notice", self.n2).has_permission("read"))
+		self.assertFalse(frappe.get_doc("GSTIN", G2).has_permission("read"))
+		self.assertFalse(frappe.get_doc("Payment", self.p2).has_permission("read"))
 
 	def test_individual_apis(self):
 		from litwatch.api.business import add_gstin, get_businesses
