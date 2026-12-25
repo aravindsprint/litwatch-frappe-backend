@@ -188,6 +188,21 @@ class TestSecurityReview(FrappeTestCase):
 		with self.assertRaises(frappe.PermissionError):
 			notices.get_client_notices(client_key=self.v)
 
+	# --- the dashboard's search box -----------------------------------------
+	def test_search_stays_in_scope(self):
+		frappe.db.set_value("Notice", self.own, "drc01a_reference", "ZDSECOWN0001")
+		frappe.db.set_value("Notice", self.misfiled, "drc01a_reference", "ZDSECMIS0001")
+		as_gst_user(INDIVIDUAL)
+		found = lambda q: {r["id"] for r in notices.search_notices(q)["results"]}
+		self.assertEqual({self.own}, found("ZDSECOWN"))  # by reference number
+		self.assertEqual(set(), found("ZDSECMIS"))  # misfiled: never found by a client
+		self.assertEqual(set(), found(GSTIN_V))  # another tenant's GSTIN
+		self.assertEqual(set(), found(f"{PREFIX} V"))  # another tenant's client name
+		self.assertIn(self.own, found(GSTIN_A))
+		self.assertEqual([], notices.search_notices("ZD")["results"])  # under 3 characters
+		as_gst_user(None)  # firm staff find everything
+		self.assertEqual({self.misfiled}, found("ZDSECMIS"))
+
 	# --- finding 7: payments of a misfiled notice ---------------------------
 	def test_payment_of_misfiled_notice_hidden(self):
 		as_gst_user(INDIVIDUAL)
