@@ -218,7 +218,7 @@ def get_businesses():
 		"Business",
 		filters={"name": ["in", allowed]} if allowed is not None else None,
 		fields=["name", "business_name", "pan", "sector", "status", "approval_status", "approval_note"],
-		order_by="creation asc",  # names are no longer numbers (business_random_names)
+		order_by="name asc",
 		limit_page_length=0,
 	)
 	gstin_filters = {"business_id": ["in", allowed]} if allowed is not None else {}
