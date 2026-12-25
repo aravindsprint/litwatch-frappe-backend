@@ -99,6 +99,7 @@ class TestUsage(FrappeTestCase):
 		self.assertEqual(
 			("gpt-x", 1200, 300, 10), (row.model, row.input_tokens, row.output_tokens, row.credits)
 		)
+		self.assertEqual(1500, frappe.db.get_value(usage.AI_LOG, name, "total_tokens"))
 
 	def test_ai_layer_report_of_a_direct_call(self):
 		with patch.object(usage, "credit_rates", return_value=RATES):

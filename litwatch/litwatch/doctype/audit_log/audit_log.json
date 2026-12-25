@@ -21,7 +21,8 @@
    "fieldname": "log_time",
    "fieldtype": "Datetime",
    "in_list_view": 1,
-   "label": "Log Time"
+   "label": "Log Time",
+   "search_index": 1
   },
   {
    "fieldname": "actor",
@@ -45,21 +46,24 @@
    "fieldtype": "Select",
    "in_list_view": 1,
    "label": "Kind",
-   "options": "sync\nai\nsystem\nuser\nerror"
+   "options": "sync\nai\nsystem\nuser\nerror",
+   "search_index": 1
   },
   {
    "fieldname": "user",
    "fieldtype": "Link",
    "label": "User",
    "options": "User",
-   "in_standard_filter": 1
+   "in_standard_filter": 1,
+   "search_index": 1
   },
   {
    "fieldname": "client",
    "fieldtype": "Link",
    "label": "Client",
    "options": "Business",
-   "in_standard_filter": 1
+   "in_standard_filter": 1,
+   "search_index": 1
   },
   {
    "fieldname": "reference_doctype",
@@ -77,7 +81,7 @@
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-10-02 18:00:00.000000",
+ "modified": "2026-12-25 15:00:00.000000",
  "modified_by": "Administrator",
  "module": "Litwatch",
  "name": "Audit Log",
