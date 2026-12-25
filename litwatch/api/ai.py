@@ -27,7 +27,7 @@ X-AI-Layer-Secret when ai_layer_secret is set, so the AI Layer can trust the cal
 
 site_config.json (all optional):
     "ai_layer_url": "http://127.0.0.1:8001",
-    "ai_layer_timeout": 120,                     # seconds
+    "ai_layer_timeout": 180,                     # seconds (Manual Sync / OCR can take minutes)
     "ai_layer_secret": "<shared secret>",
     "ai_layer_allowed_paths": ["analyze/", "draft/", "chat/"]   # prefixes; empty = any path
 """
@@ -44,7 +44,7 @@ from litwatch import scope, usage
 
 METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE")
 DEFAULT_URL = "http://127.0.0.1:8001"
-DEFAULT_TIMEOUT = 120
+DEFAULT_TIMEOUT = 180  # the Litwatch API asks for at least 180 s
 _PATH_RE = re.compile(r"^[A-Za-z0-9._~\-/]*$")
 
 
