@@ -555,6 +555,7 @@ def _decorate(resource, rows):
 		mine = scope.get_gstin_scope()
 		for r in rows:
 			r["gstins"] = [g for g in gstins.get(str(r.name), []) if mine is None or g in mine]
+			r["name"] = str(r.name)  # Business names are integers: ids are always strings
 	elif resource == "users" and rows:
 		logins = dict(
 			frappe.get_all(
