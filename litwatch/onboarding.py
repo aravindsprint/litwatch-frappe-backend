@@ -45,7 +45,9 @@ def send_account_email(email, force=False):
 		if _has_password(email):
 			password_line = _("Sign in with your existing password.")
 		else:
-			link = user.reset_password(send_email=False)
+			# Frappe v15.120 renamed User.reset_password to _reset_password (same arguments)
+			reset = getattr(user, "_reset_password", None) or user.reset_password
+			link = reset(send_email=False)
 			password_line = _('First <a href="{0}">set your password</a> (the link works once and expires).').format(link)
 		message = "".join(
 			[

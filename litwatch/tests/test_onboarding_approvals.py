@@ -223,8 +223,10 @@ class TestOnboardingApprovals(FrappeTestCase):
 
 		frappe.get_doc({"doctype": "GSTIN", "gstin": G3, "business_id": biz, "consent_status": "active",
 		                "valid_until": add_days(today, 7)}).insert(ignore_permissions=True)
-		frappe.get_doc({"doctype": "GSTIN", "gstin": G4, "business_id": biz, "consent_status": "active",
-		                "valid_until": add_days(today, -1)}).insert(ignore_permissions=True)
+		frappe.get_doc({"doctype": "GSTIN", "gstin": G4, "business_id": biz, "consent_status": "active"}).insert(
+			ignore_permissions=True)
+		# time passes: a consent that becomes active always gets a future Valid Until (gstin_status.ensure_valid_until)
+		frappe.db.set_value("GSTIN", G4, "valid_until", add_days(today, -1))
 		notification_jobs.expire_and_warn_consent(today)
 		self.assertTrue(has_title(CLIENT, f"Consent expiring: {G3}"))
 		self.assertEqual("expired", frappe.db.get_value("GSTIN", G4, "consent_status"))
