@@ -402,6 +402,23 @@ class TestListSQL(FrappeTestCase):
 			([GSTIN_MINE], ["success", "skipped", "failed"]), (options["gstin"], options["outcome"])
 		)
 
+	def test_sync_log_records_the_person(self):
+		from litwatch.api import gstin as gstin_api
+
+		as_gst_user(USER)  # shared Administrator key + X-LitWatch-GST-User
+		gstin_api._start_sync("manual")
+		gstin_api._write_sync_log(GSTIN_MINE, 1, 0, "ok")
+		as_gst_user(None)  # a background job of "Run all": the person is passed in
+		gstin_api._start_sync("manual", triggered_by=USER)
+		gstin_api._write_sync_log(GSTIN_MINE, 2, 0, "ok")
+		rows = frappe.get_all(
+			"GST Sync Log",
+			filters={"gstin": GSTIN_MINE, "seen": ["in", [1, 2]]},
+			fields=["triggered_by", "duration_seconds"],
+		)
+		self.assertEqual([USER, USER], [r.triggered_by for r in rows])
+		frappe.db.delete("GST Sync Log", {"gstin": GSTIN_MINE, "seen": ["in", [1, 2]]})
+
 	def test_rules(self):
 		as_gst_user(USER)
 		for bad in ({"page": "0"}, {"page": "x"}, {"page_size": "-1"}, {"date_from": "25-12-2026"}):

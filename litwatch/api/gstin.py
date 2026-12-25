@@ -518,15 +518,27 @@ def reject_gstin_connection(gstin=None, reason=None):
 # ---------------------------------------------------------------------------
 # Sync core (shared by "Sync now" and "Run all")
 # ---------------------------------------------------------------------------
-def _start_sync(trigger="manual"):
-	"""Remember when and how this sync started, for its GST Sync Log row."""
-	frappe.local.litwatch_sync = {"started": time.monotonic(), "trigger": trigger}
+def _sync_starter():
+	"""The person who started a sync: the GST User the request is scoped to (the dashboard calls with
+	the shared Administrator key and sends the person in X-LitWatch-GST-User), else the session user."""
+	user = scope.scope_user() if getattr(frappe.local, "session", None) else None
+	user = user or (frappe.session.user if getattr(frappe.local, "session", None) else None)
+	return user if user and user != "Guest" and frappe.db.exists("User", user) else None
+
+
+def _start_sync(trigger="manual", triggered_by=None):
+	"""Remember when, how and by whom this sync started, for its GST Sync Log row."""
+	frappe.local.litwatch_sync = {
+		"started": time.monotonic(),
+		"trigger": trigger,
+		"by": triggered_by if triggered_by and frappe.db.exists("User", triggered_by) else _sync_starter(),
+	}
 
 
 def _write_sync_log(gstin, seen, found, status, sync_run=None, error=None):
 	started = getattr(frappe.local, "litwatch_sync", None) or {}
 	duration = round(time.monotonic() - started["started"], 1) if started.get("started") else None
-	user = frappe.session.user if getattr(frappe.local, "session", None) else None
+	user = started.get("by") if "by" in started else _sync_starter()
 	frappe.get_doc(
 		{
 			"doctype": "GST Sync Log",
@@ -538,7 +550,7 @@ def _write_sync_log(gstin, seen, found, status, sync_run=None, error=None):
 			"sync_run": sync_run,
 			"error": error,
 			"trigger": started.get("trigger") or "manual",
-			"triggered_by": user if user and user != "Guest" else None,
+			"triggered_by": user,
 			"duration_seconds": duration,
 		}
 	).insert(ignore_permissions=True)
@@ -769,9 +781,9 @@ def sync_gstin_notices(gstin=None):
 			raise
 
 
-def run_sync_job(gstin, run_id=None, trigger="manual"):
+def run_sync_job(gstin, run_id=None, trigger="manual", triggered_by=None):
 	"""Background job queued by run_all_gstin_sync. Not whitelisted."""
-	_start_sync(trigger)
+	_start_sync(trigger, triggered_by)
 	if run_id:
 		frappe.db.sql(
 			"UPDATE `tabSync Run` SET status = 'running' WHERE name = %s AND status = 'queued'",
@@ -850,6 +862,7 @@ def run_all_gstin_sync():
 			timeout=600,
 			gstin=gstin,
 			run_id=run_id,
+			triggered_by=_sync_starter(),  # the job runs without the request's X-LitWatch-GST-User
 			enqueue_after_commit=True,
 		)
 
