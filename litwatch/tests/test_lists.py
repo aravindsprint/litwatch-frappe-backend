@@ -393,6 +393,7 @@ class TestListSQL(FrappeTestCase):
 		self.assertEqual({GSTIN_MINE}, {r["gstin"] for r in out["data"]})
 		self.assertEqual({"success", "failed"}, {r["outcome"] for r in out["data"]})
 		self.assertEqual({"manual"}, {r["trigger"] for r in out["data"]})
+		self.assertEqual({None}, {r["duration_seconds"] for r in out["data"]})  # not recorded: null, not 0
 		failed = lists.get_list("sync-runs", outcome="failed", trigger="manual", date_from=nowdate())
 		self.assertEqual(1, failed["total_count"])
 		self.assertEqual(0, lists.get_list("sync-runs", trigger="scheduled")["total_count"])

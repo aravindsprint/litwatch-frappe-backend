@@ -502,7 +502,8 @@ def sync_runs(p):
 	for r in rows:
 		row = {k: clean(v) for k, v in r.items()}
 		row["seen"], row["found"] = cint(r.seen), cint(r.found)
-		row["duration_seconds"] = flt(r.duration_seconds) if r.duration_seconds is not None else None
+		# Float columns store 0 for "not recorded" (syncs before 25 Dec 2026): send null
+		row["duration_seconds"] = flt(r.duration_seconds) if r.duration_seconds else None
 		data.append(row)
 	return {"data": data, "total_count": total}
 
