@@ -3,15 +3,16 @@
 Reference lookup: the Frappe side of the upload flow (Litwatch API POST /notices/reference-lookup/).
 
 The dashboard creates a temporary Notice (is_temporary = 1) with the uploaded PDFs, asks the
-Litwatch API for its reference number, then:
+Litwatch API for its reference number, then (uploads are created in the TMP-.YYYY.- series):
 
     GET  /api/method/litwatch.api.reference_lookup.find_matching_notices
-         ?reference_number=ZD330925101637D&reference_form=DRC-01A&client_key=34[&exclude=TMP-...]
+         ?client_key=34&reference_number=ZD330925101637D&reference_form=DRC-01A
+          [&cited_reference=<the DRC-01A an SCN cites>][&exclude=TMP-...]
     POST /api/method/litwatch.api.reference_lookup.adopt_temporary_notice   {temporary, target}
          a match was found: move its files and their proceeding_documents entries to the match,
          then delete the temporary Notice (all in one transaction)
     POST /api/method/litwatch.api.reference_lookup.promote_notice           {temporary}
-         no match: keep it as a new case (is_temporary = 0; a TMP- name gets the normal series)
+         no match: keep it as a new case named <short>-<GSTIN last 3>-<DRC|ASMT|OTH>-<FY>-<nnn>
     POST /api/method/litwatch.api.reference_lookup.discard_temporary_notice {temporary}
          the upload is not a notice: delete it
 
@@ -24,10 +25,11 @@ import json
 
 import frappe
 from frappe import _
-from frappe.model.naming import make_autoname
-from frappe.utils import add_days, cint, now_datetime
+from frappe.model.naming import getseries
+from frappe.utils import add_days, cint, getdate, now_datetime, today
 
 from litwatch import scope
+from litwatch.litwatch.doctype.business.business import SHORT_NAME_RE
 
 REFERENCE_FIELDS = {"DRC-01A": "drc01a_reference", "DRC-01": "drc01_reference"}
 TEMPORARY_DAYS = 7
@@ -82,29 +84,48 @@ def _move_usage_rows(old, new):
 # Search
 # ---------------------------------------------------------------------------
 @frappe.whitelist(methods=["GET"])
-def find_matching_notices(reference_number, reference_form, client_key, exclude=None):
-	"""Existing cases of this Business with this reference: {"field", "matches": [{name, ...}]}.
-	Several matches = the same notice was entered twice: let the user pick."""
-	field = REFERENCE_FIELDS.get(str(reference_form or "").strip().upper())
-	if not field:
-		frappe.throw(_("reference_form must be DRC-01A or DRC-01"))
+def find_matching_notices(
+	reference_number=None, reference_form=None, client_key=None, exclude=None, cited_reference=None
+):
+	"""Existing cases of this Business that the upload belongs to: {"fields", "matches": [{name, ...}]}.
+
+	reference_form DRC-01A          drc01a_reference = reference_number
+	reference_form DRC-01           drc01_reference = reference_number
+	  + cited_reference             ... OR drc01a_reference = cited_reference (an SCN finds the
+	                                DRC-01A case it belongs to)
+	no reference, cited_reference   drc01a_reference = cited_reference (status not_printed)
+	nothing                         no search: {"fields": [], "matches": []}
+
+	Never temporary uploads, never another client's notices; each match once. Several matches = the
+	same notice was entered twice: let the user pick."""
+	form = str(reference_form or "").strip().upper()
 	reference_number = str(reference_number or "").strip()
-	if not reference_number:
-		frappe.throw(_("reference_number is required"))
+	cited_reference = str(cited_reference or "").strip()
+	if reference_number and form not in REFERENCE_FIELDS:
+		frappe.throw(_("reference_form must be DRC-01A or DRC-01"))
+	keys = []  # (field, value)
+	if reference_number:
+		keys.append((REFERENCE_FIELDS[form], reference_number))
+	if cited_reference and (form != "DRC-01A" or not reference_number):
+		keys.append(("drc01a_reference", cited_reference))
+	keys = list(dict.fromkeys(keys))
+
+	if not client_key:
+		frappe.throw(_("client_key is required"))
 	from litwatch.api.notices import _resolve_business
 
 	business_id = _resolve_business(client_key)
 	scope.check_business(business_id)
-	filters = [
-		[field, "=", reference_number],
-		["business_id", "=", business_id],
-		*scope.notice_exclusion_filters(),
-	]
+	if not keys:
+		return {"field": None, "fields": [], "matches": []}
+
+	filters = [["business_id", "=", business_id], *scope.notice_exclusion_filters()]
 	if exclude:
 		filters.append(["name", "!=", exclude])
 	rows = frappe.get_all(
 		"Notice",
 		filters=filters,
+		or_filters=[[field, "=", value] for field, value in keys],
 		fields=[
 			"name",
 			"business_id",
@@ -120,7 +141,9 @@ def find_matching_notices(reference_number, reference_form, client_key, exclude=
 	for r in rows:
 		r["creation"] = str(r.creation)
 		r["notice_issue_date"] = str(r.notice_issue_date) if r.notice_issue_date else None
-	return {"field": field, "matches": rows}
+		r["matched_on"] = [field for field, value in keys if r.get(field) == value]
+	fields = [field for field, _value in keys]
+	return {"field": fields[0], "fields": fields, "matches": rows}
 
 
 # ---------------------------------------------------------------------------
@@ -186,34 +209,71 @@ def adopt_temporary_notice(temporary, target):
 	return {"target": case.name, "moved": moved, "skipped": skipped, "entries_copied": copied}
 
 
-def _case_name(doc):
-	"""A temporary name (another series, e.g. TMP-) gets the usual Notice series; None when the name
-	is already in it."""
-	series = frappe.get_meta("Notice").get_field("naming_series")
-	default = ((series.default if series else None) or "DRC-.YYYY.-").strip()
-	fixed = default.split(".")[0]  # e.g. "DRC-": the usual names start with it, whatever the year
-	if fixed and doc.name.startswith(fixed):
-		return None
-	if "#" not in default:
-		default = default.rstrip(".") + ".#####"
-	return make_autoname(default, "Notice")
+def _fy(day):
+	"""Indian financial year (April to March) of a date: 24 Oct 2025 -> "25-26"."""
+	start = day.year if day.month >= 4 else day.year - 1
+	return f"{start % 100:02d}-{(start + 1) % 100:02d}"
+
+
+def _lookup(doc):
+	value = doc.get("reference_lookup") if doc.meta.has_field("reference_lookup") else None
+	if isinstance(value, str):
+		try:
+			value = json.loads(value) if value.strip() else {}
+		except ValueError:
+			value = {}
+	return value if isinstance(value, dict) else {}
+
+
+def case_name_parts(doc):
+	"""(short name, last 3 of GSTIN, type, financial year) for a new case's name; throws a message
+	the dashboard can show when the short name or the GSTIN is missing."""
+	short = (frappe.db.get_value("Business", doc.business_id, "short_name") or "").strip().upper()
+	if not SHORT_NAME_RE.fullmatch(short):
+		frappe.throw(
+			_("Set the business short name first (2 to 6 capital letters or digits)"),
+			title=_("Short name missing"),
+		)
+	lookup = _lookup(doc)
+	gstin = (doc.get("gstin") or doc.get("taxpayer_gstin") or lookup.get("gstin") or "").strip().upper()
+	if len(gstin) != 15:
+		frappe.throw(_("Set the GSTIN first"), title=_("GSTIN missing"))
+	kind = doc.get("notice_type") if doc.get("notice_type") in ("DRC", "ASMT") else "OTH"
+	issued = lookup.get("issue_date") or doc.get("notice_issue_date")
+	try:
+		day = getdate(issued) if issued else getdate(today())
+	except Exception:
+		day = getdate(today())
+	return short, gstin[-3:], kind, _fy(day)
+
+
+def next_case_name(doc):
+	"""VCLB-1ZE-DRC-25-26-001. The number counts per short name + GSTIN part + year, shared by all
+	types (getseries locks its counter row, so two promotions never get the same number)."""
+	short, gst3, kind, year = case_name_parts(doc)
+	while True:
+		name = f"{short}-{gst3}-{kind}-{year}-{getseries(f'{short}-{gst3}-{year}-', 3)}"
+		if not frappe.db.exists("Notice", name):
+			return name
 
 
 @frappe.whitelist(methods=["POST"])
 def promote_notice(temporary):
-	"""No existing case: keep the upload as a new case. Returns {"notice": its (new) name}.
-	Promote before sending it to Manual Sync."""
+	"""No existing case: keep the upload as a new case and give it its case name, e.g.
+	VCLB-1ZE-DRC-25-26-001. Returns {"notice": the new name, "renamed_from": the upload's name}.
+	Refused, leaving the upload temporary, when the business has no short name or there is no GSTIN.
+	Use the returned name for Manual Sync and everything after."""
+	frappe.db.sql("SELECT name FROM `tabNotice` WHERE name = %s FOR UPDATE", temporary)
 	temp = _temporary(temporary)
 	old = temp.name
-	new = _case_name(temp)
-	if new and new != old:
-		frappe.rename_doc("Notice", old, new, force=True, show_alert=False)
-		_move_usage_rows(old, new)
-		frappe.db.set_value("Payment", {"notice": old}, "notice", new, update_modified=False)
-		temp = frappe.get_doc("Notice", new)
+	new = next_case_name(temp)
+	frappe.rename_doc("Notice", old, new, force=True, show_alert=False)
+	_move_usage_rows(old, new)
+	frappe.db.set_value("Payment", {"notice": old}, "notice", new, update_modified=False)
+	temp = frappe.get_doc("Notice", new)
 	temp.is_temporary = 0
 	temp.save()  # notification_events announces it as a new notice now
-	return {"notice": temp.name, "renamed_from": old if temp.name != old else None}
+	return {"notice": temp.name, "renamed_from": old}
 
 
 @frappe.whitelist(methods=["POST"])

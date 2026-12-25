@@ -1,8 +1,12 @@
 # Copyright (c) 2026, Shahina and contributors
 # For license information, please see license.txt
 
+import re
+
 import frappe
 from frappe import _
+
+SHORT_NAME_RE = re.compile(r"[A-Z0-9]{2,6}")
 from frappe.model.document import Document
 
 
@@ -14,6 +18,7 @@ class Business(Document):
 		if not doc_in_scope(self):
 			return False
 		return super().has_permission(permtype, debug=debug, user=user)
+
 	def before_insert(self):
 		# Require business approval (Sync Settings): a business created by a GST User waits as Pending.
 		if self.flags.keep_approval_status:
@@ -26,6 +31,7 @@ class Business(Document):
 	def validate(self):
 		if self.approval_status not in ("Approved", "Pending", "Rejected"):
 			self.approval_status = "Approved"
+		self._check_short_name()
 		seen = set()
 		rows = []
 		for row in self.get("gstins") or []:
@@ -38,6 +44,27 @@ class Business(Document):
 			rows.append(row)
 		if len(rows) != len(self.get("gstins") or []):
 			self.set("gstins", rows)
+
+	def _check_short_name(self):
+		"""The first part of every new case name (litwatch/api/reference_lookup.py promote_notice):
+		2 to 6 capital letters or digits, unique. Checked when it is set or changed, so a business
+		saved before this rule keeps saving until its code is edited."""
+		code = (self.short_name or "").strip().upper()
+		self.short_name = code or None
+		before = None if self.is_new() else self.get_doc_before_save()
+		changed = self.is_new() or not before or (before.short_name or "").strip().upper() != code
+		if not code or not changed:
+			return
+		if not SHORT_NAME_RE.fullmatch(code):
+			frappe.throw(
+				_("Short Name must be 2 to 6 capital letters or digits, like VCLB (not {0})").format(code),
+				title=_("Short Name"),
+			)
+		other = frappe.db.get_value("Business", {"short_name": code, "name": ["!=", self.name or 0]}, "name")
+		if other:
+			frappe.throw(
+				_("Short Name {0} is already used by Business {1}").format(code, other), title=_("Short Name")
+			)
 
 	def after_insert(self):
 		# A client (or the frontend acting for one) creating a business keeps seeing it.

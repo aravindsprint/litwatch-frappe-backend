@@ -49,6 +49,8 @@
   "is_temporary",
   "drc01a_reference",
   "drc01_reference",
+  "notice_type",
+  "notice_form",
   "column_break_reference",
   "reference_lookup",
   "list_columns_section",
@@ -71,7 +73,7 @@
    "fieldname": "naming_series",
    "fieldtype": "Select",
    "label": "Naming Series",
-   "options": "DRC-.YYYY.-",
+   "options": "DRC-.YYYY.-\nTMP-.YYYY.-",
    "default": "DRC-.YYYY.-",
    "reqd": 1
   },
@@ -327,6 +329,26 @@
    "in_global_search": 1
   },
   {
+   "fieldname": "notice_type",
+   "fieldtype": "Select",
+   "label": "Notice Type",
+   "options": "\nDRC\nASMT",
+   "read_only": 1,
+   "search_index": 1,
+   "in_standard_filter": 1,
+   "in_list_view": 1,
+   "description": "Family of the main document's form; filled by the Litwatch API (lookup and Manual Sync). Blank: another kind, or not known"
+  },
+  {
+   "fieldname": "notice_form",
+   "fieldtype": "Data",
+   "label": "Notice Form",
+   "length": 20,
+   "read_only": 1,
+   "in_list_view": 1,
+   "description": "Form of the main document, e.g. DRC-01A; filled by the Litwatch API"
+  },
+  {
    "fieldname": "column_break_reference",
    "fieldtype": "Column Break"
   },
@@ -435,7 +457,7 @@
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-25 17:00:00.000000",
+ "modified": "2026-12-25 21:00:00.000000",
  "modified_by": "Administrator",
  "module": "Litwatch",
  "name": "Notice",
