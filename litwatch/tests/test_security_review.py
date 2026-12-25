@@ -203,6 +203,24 @@ class TestSecurityReview(FrappeTestCase):
 		as_gst_user(None)  # firm staff find everything
 		self.assertEqual({self.misfiled}, found("ZDSECMIS"))
 
+	def test_global_search_stays_in_scope(self):
+		from litwatch.api.search import global_search
+
+		as_gst_user(INDIVIDUAL)
+		out = global_search(PREFIX)  # matches both tenants' client names
+		self.assertEqual([self.a], [r["clientKey"] for r in out["clients"]["results"]])
+		self.assertEqual(
+			{"page": "notice-register", "clientKey": self.a}, out["clients"]["results"][0]["open"]
+		)
+		self.assertEqual([], global_search(GSTIN_V)["gstins"]["results"])  # another tenant's GSTIN
+		own = global_search(GSTIN_A)
+		self.assertEqual([GSTIN_A], [r["gstin"] for r in own["gstins"]["results"]])
+		self.assertIn(self.own, [r["id"] for r in own["notices"]["results"]])
+		hit = next(r for r in own["notices"]["results"] if r["id"] == self.own)
+		self.assertEqual({"page": "notice-register", "clientKey": self.a, "noticeId": self.own}, hit["open"])
+		as_gst_user(CONSULTANT)
+		self.assertEqual([self.v], [r["clientKey"] for r in global_search(PREFIX)["clients"]["results"]])
+
 	# --- finding 7: payments of a misfiled notice ---------------------------
 	def test_payment_of_misfiled_notice_hidden(self):
 		as_gst_user(INDIVIDUAL)
