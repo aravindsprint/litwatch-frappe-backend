@@ -29,6 +29,12 @@ JSON_FIELDS = [
 	"document_contents", "artifacts", "review", "validation", "risk_mapping", "analysis",
 	"draft", "demand_versions", "lifecycle_events",
 ]
+# fields a notice search matches, besides its name (litwatch.api.notices.search_notices)
+SEARCH_FIELDS = (
+	"drc01a_reference", "drc01_reference", "portal_ref_id", "proceeding_id", "originating_scn_reference",
+	"gstin", "taxpayer_gstin",
+)
+
 # Notice.notice_source -> value in the API ("source")
 SOURCES = {"GST Portal": "gst_portal", "Manual Upload": "manual"}
 SOURCE_FILTER = {v: k for k, v in SOURCES.items()}
@@ -101,7 +107,8 @@ def get_client_notices(
 	  proceeding_stage  e.g. "Show Cause"
 	  from_date/to_date import date range, YYYY-MM-DD
 	  source            gst_portal | manual (only notices from that source)
-	  search            matches notice id, portal ref id, proceeding id or SCN reference
+	  search            matches notice id, reference numbers (DRC-01A / DRC-01 / portal / proceeding /
+	                    SCN), GSTIN or the taxpayer GSTIN printed on the notice
 	  full              1 = also return every JSON field (analysis, draft, demand, ...)
 	  sort              newest (default) | oldest | modified
 	  limit / start     paging (limit 0 = all)
@@ -152,9 +159,7 @@ def get_client_notices(
 		filters.append(["creation", "<=", f"{getdate(to_date)} 23:59:59"])
 	if search:
 		like = f"%{str(search).strip()}%"
-		search_or = [["name", "like", like]] + [
-			[f, "like", like] for f in ("portal_ref_id", "proceeding_id", "originating_scn_reference") if has(f)
-		]
+		search_or = [["name", "like", like]] + [[f, "like", like] for f in SEARCH_FIELDS if has(f)]
 		ids = frappe.get_all("Notice", or_filters=search_or, pluck="name", limit_page_length=0)
 		filters.append(["name", "in", ids or ["__none__"]])
 
@@ -221,3 +226,65 @@ def remove_notice_document(notice=None, file_url=None):
 	finally:
 		frappe.flags.allow_document_file_removal = False
 	return {"notice": doc.name, "removed": file_url, "documentFiles": [r.file_name for r in doc.document_files]}
+
+
+@frappe.whitelist(methods=["GET"])
+def search_notices(q=None, limit=10):
+	"""Search box across all the caller's businesses: notice ID, reference number (DRC-01A, DRC-01,
+	portal, proceeding, SCN), GSTIN, or client name. At least 3 characters.
+
+	The caller's scope applies as everywhere (litwatch/scope.py): a GST User finds only notices of
+	their own businesses; temporary uploads and misfiled notices never match.
+
+	{"query", "total", "results": [{id, clientKey, clientName, gstin, form, referenceNumber, stage,
+	source, created}]}  (newest first; total counts every match, results stops at limit, max 50)"""
+	q = str(q or "").strip()
+	if len(q) < 3:
+		return {"query": q, "total": 0, "results": []}
+	if not frappe.has_permission("Notice", "read"):
+		frappe.throw(_("Not permitted to read notices"), frappe.PermissionError)
+	limit = min(max(cint(limit) or 10, 1), 50)
+	meta = frappe.get_meta("Notice")
+	like = f"%{q}%"
+
+	or_filters = [["name", "like", like]] + [[f, "like", like] for f in SEARCH_FIELDS if meta.get_field(f)]
+	# client name -> its Businesses (the scope below still decides which of them the caller may see)
+	business_ids = [str(b) for b in frappe.get_all("Business", filters={"business_name": ["like", like]}, pluck="name")]
+	if business_ids:
+		or_filters.append(["business_id", "in", business_ids])
+
+	# get_list applies litwatch.scope.notice_query: the caller's businesses / GSTINs, no temporary or
+	# misfiled notices
+	names = frappe.get_list("Notice", or_filters=or_filters, pluck="name", order_by="creation desc", limit_page_length=0)
+	visible = scope.visible_notices()  # an Individual: only their own GSTINs' notices
+	if visible is not None:
+		allowed = set(visible)
+		names = [n for n in names if n in allowed]
+
+	fields = [f for f in ("name", "business_id", "gstin", "taxpayer_gstin", "drc01a_reference", "drc01_reference",
+	                      "portal_ref_id", "proceeding_id", "proceeding_stage", "notice_source", "creation")
+	          if f in ("name", "creation") or meta.get_field(f)]
+	rows = frappe.get_all("Notice", filters={"name": ["in", names[:limit] or ["__none__"]]}, fields=fields,
+	                      order_by="creation desc")
+	clients = {str(k): v for k, v in frappe.get_all(
+		"Business", filters={"name": ["in", list({str(r.business_id) for r in rows if r.business_id}) or ["__none__"]]},
+		fields=["name", "business_name"], as_list=True)}
+	from litwatch.notice_facts import facts_by_name
+
+	facts = facts_by_name([r.name for r in rows]) if rows else {}
+	results = []
+	for r in rows:
+		form = (facts.get(r.name) or {}).get("notice_type")
+		reference = r.get("drc01_reference") or r.get("drc01a_reference") or r.get("portal_ref_id") or r.get("proceeding_id")
+		results.append({
+			"id": r.name,
+			"clientKey": str(r.business_id) if r.business_id else None,
+			"clientName": clients.get(str(r.business_id)),
+			"gstin": r.get("gstin") or r.get("taxpayer_gstin"),
+			"form": form,
+			"referenceNumber": reference or None,
+			"stage": r.get("proceeding_stage"),
+			"source": SOURCES.get(r.get("notice_source")),
+			"created": str(r.creation),
+		})
+	return {"query": q, "total": len(names), "results": results}
