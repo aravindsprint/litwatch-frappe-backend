@@ -27,6 +27,7 @@
   "model",
   "input_tokens",
   "output_tokens",
+  "total_tokens",
   "error"
  ],
  "fields": [
@@ -184,6 +185,14 @@
    "read_only": 1
   },
   {
+   "fieldname": "total_tokens",
+   "fieldtype": "Int",
+   "label": "Total Tokens",
+   "read_only": 1,
+   "search_index": 1,
+   "description": "Input + output tokens (for sorting)"
+  },
+  {
    "fieldname": "error",
    "fieldtype": "Small Text",
    "label": "Error",
@@ -191,7 +200,7 @@
   }
  ],
  "links": [],
- "modified": "2026-12-23 20:30:00.000000",
+ "modified": "2026-12-25 15:00:00.000000",
  "modified_by": "Administrator",
  "module": "Litwatch",
  "name": "AI Usage Log",
