@@ -35,7 +35,8 @@
    "in_list_view": 1,
    "label": "Client",
    "options": "Business",
-   "reqd": 1
+   "reqd": 1,
+   "search_index": 1
   },
   {
    "fieldname": "notice",
@@ -63,7 +64,8 @@
    "fieldtype": "Select",
    "in_list_view": 1,
    "label": "Status",
-   "options": "filed\npending"
+   "options": "filed\npending",
+   "search_index": 1
   },
   {
    "fieldname": "arn",
@@ -74,7 +76,8 @@
    "fieldname": "filed_date",
    "fieldtype": "Date",
    "in_list_view": 1,
-   "label": "Filed Date"
+   "label": "Filed Date",
+   "search_index": 1
   },
   {
    "fieldname": "ack_file",
@@ -104,7 +107,7 @@
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-10-02 18:00:00.000000",
+ "modified": "2026-12-25 15:00:00.000000",
  "modified_by": "Administrator",
  "module": "Litwatch",
  "name": "Filing",

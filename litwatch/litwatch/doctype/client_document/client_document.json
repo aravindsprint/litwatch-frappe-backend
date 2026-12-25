@@ -34,7 +34,8 @@
    "in_list_view": 1,
    "label": "Client",
    "options": "Business",
-   "reqd": 1
+   "reqd": 1,
+   "search_index": 1
   },
   {
    "fieldname": "matter",
@@ -53,7 +54,8 @@
    "fieldtype": "Select",
    "in_list_view": 1,
    "label": "Document Type",
-   "options": "Notice\nAnnexure\nFiled reply\nAcknowledgement\nEvidence"
+   "options": "Notice\nAnnexure\nFiled reply\nAcknowledgement\nEvidence",
+   "search_index": 1
   },
   {
    "fieldname": "file_size",
@@ -65,13 +67,14 @@
    "fieldname": "upload_date",
    "fieldtype": "Date",
    "in_list_view": 1,
-   "label": "Upload Date"
+   "label": "Upload Date",
+   "search_index": 1
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-10-02 18:00:00.000000",
+ "modified": "2026-12-25 15:00:00.000000",
  "modified_by": "Administrator",
  "module": "Litwatch",
  "name": "Client Document",

@@ -413,6 +413,13 @@ def record_ai_usage(
 				}.items()
 				if v is not None
 			}
+			if "input_tokens" in update or "output_tokens" in update:
+				tokens = frappe.db.get_value(
+					usage.AI_LOG, existing, ["input_tokens", "output_tokens"], as_dict=True
+				)
+				update["total_tokens"] = cint(update.get("input_tokens", tokens.input_tokens)) + cint(
+					update.get("output_tokens", tokens.output_tokens)
+				)
 			if update:
 				frappe.db.set_value(usage.AI_LOG, existing, update, update_modified=False)
 			return {"name": existing, "updated": sorted(update)}

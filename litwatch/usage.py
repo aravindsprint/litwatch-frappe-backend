@@ -97,6 +97,8 @@ def _row(doctype, values):
 			"modified_by": who,
 		}
 	)
+	if doctype == AI_LOG:  # kept in step for sorting by tokens (litwatch.api.lists)
+		row["total_tokens"] = cint(row.get("input_tokens")) + cint(row.get("output_tokens"))
 	if not row.get("firm_profile"):
 		row["firm_profile"] = firm_of(row.get("business_id"), row.get("user"))
 	return row

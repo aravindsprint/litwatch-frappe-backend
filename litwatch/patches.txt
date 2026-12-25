@@ -29,3 +29,4 @@ litwatch.patches.payment_notice_type
 litwatch.patches.ai_credit_rates
 litwatch.patches.notice_taxpayer_fields
 litwatch.patches.delete_security_test_business
+litwatch.patches.ai_usage_total_tokens
