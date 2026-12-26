@@ -26,6 +26,7 @@
   "document_contents",
   "artifacts",
   "document_files",
+  "proceeding_documents",
   "review",
   "validation",
   "risk_mapping",
@@ -170,6 +171,13 @@
    "fieldtype": "Table",
    "label": "Document Files",
    "options": "Notice Document File"
+  },
+  {
+   "fieldname": "proceeding_documents",
+   "fieldtype": "JSON",
+   "label": "Proceeding Documents",
+   "read_only": 1,
+   "description": "One entry per PDF (OCR text, form, role, file hash), written by the Litwatch API"
   },
   {
    "fieldname": "review",
@@ -457,7 +465,7 @@
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-25 21:00:00.000000",
+ "modified": "2026-12-26 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "Litwatch",
  "name": "Notice",

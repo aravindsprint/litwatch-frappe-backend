@@ -77,7 +77,11 @@
   {
    "fieldname": "short_name",
    "fieldtype": "Data",
-   "label": "Short Name"
+   "label": "Short Name",
+   "reqd": 1,
+   "unique": 1,
+   "length": 6,
+   "description": "2 to 6 capital letters or digits, e.g. VCLB. The first part of every new case name (VCLB-1ZE-DRC-25-26-001). Filled from the business name when left empty."
   },
   {
    "fieldname": "firm_profile",
@@ -125,7 +129,7 @@
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-10-14 19:00:00.000000",
+ "modified": "2026-12-26 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "Litwatch",
  "name": "Business",

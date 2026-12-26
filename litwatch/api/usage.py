@@ -243,14 +243,19 @@ def get_ai_usage(
 		order="credits desc, calls desc",
 		limit=limit,
 	)
+	reported = _litwatch_totals(AI_GROUPS[group_by], cond, values)
 	for r in rows:
+		lw = reported.get(r.key) or {}
 		r.update(
 			credits=flt(r.credits),
 			calls=cint(r.calls),
 			failed=cint(r.failed),
 			avg_ms=cint(r.avg_ms),
-			input_tokens=cint(r.input_tokens),
-			output_tokens=cint(r.output_tokens),
+			# the Litwatch API's own rows (Litwatch Usage Log, same request_id) are the source of truth
+			input_tokens=cint(lw.get("input_tokens")) or cint(r.input_tokens),
+			output_tokens=cint(lw.get("output_tokens")) or cint(r.output_tokens),
+			cost_inr=flt(lw.get("cost_inr"), 4),
+			cost_usd=flt(lw.get("cost_usd"), 6),
 		)
 	return {
 		"period": period,
@@ -343,16 +348,68 @@ def get_ai_usage_log(
 	values.update(limit=cint(limit) or 50, start=cint(start))
 	rows = frappe.db.sql(
 		f"""SELECT creation AS time, action, credits, status, http_status, duration_ms, source, notice,
-			business_id, gstin, `user`, gst_user, firm_profile, model, input_tokens, output_tokens, error
+			business_id, gstin, `user`, gst_user, firm_profile, model, input_tokens, output_tokens, error,
+			request_id
 		FROM `tab{usage.AI_LOG}` WHERE {cond}
 		ORDER BY creation desc LIMIT %(limit)s OFFSET %(start)s""",
 		values,
 		as_dict=True,
 	)
+	reported = _litwatch_by_request([r.request_id for r in rows if r.request_id])
 	for r in rows:
 		r["time"] = str(r.time)
 		r["credits"] = flt(r.credits)
+		lw = reported.get(r.pop("request_id", None)) or {}
+		r["input_tokens"] = cint(lw.get("input_tokens")) or cint(r.input_tokens)
+		r["output_tokens"] = cint(lw.get("output_tokens")) or cint(r.output_tokens)
+		r["model"] = r.model or lw.get("models")
+		r["cost_inr"] = flt(lw.get("cost_inr"), 4)
+		r["cost_usd"] = flt(lw.get("cost_usd"), 6)
+		r["ai_calls"] = cint(lw.get("ai_calls"))
 	return {"period": period, "total": cint(total), "rows": rows}
+
+
+# ---------------------------------------------------------------------------
+# Tokens and cost reported by the Litwatch API (Litwatch Usage Log)
+# ---------------------------------------------------------------------------
+LW_LOG = "Litwatch Usage Log"
+
+
+def _litwatch_by_request(request_ids):
+	"""{request_id: {input_tokens, output_tokens, cost_inr, cost_usd, ai_calls, models}}. One proxied call
+	can make several AI calls, so their rows are summed."""
+	if not request_ids or not frappe.db.table_exists(LW_LOG):
+		return {}
+	return {
+		r.request_id: r
+		for r in frappe.db.sql(
+			f"""SELECT request_id, SUM(input_tokens) input_tokens, SUM(output_tokens) output_tokens,
+				SUM(cost_inr) cost_inr, SUM(cost_usd) cost_usd, COUNT(*) ai_calls,
+				GROUP_CONCAT(DISTINCT model) models
+			FROM `tab{LW_LOG}` WHERE request_id IN %(ids)s GROUP BY request_id""",
+			{"ids": tuple(request_ids)},
+			as_dict=True,
+		)
+	}
+
+
+def _litwatch_totals(column, cond, values):
+	"""The same sums per group of the AI Usage Log rows matching cond: {group key: sums}."""
+	if not frappe.db.table_exists(LW_LOG):
+		return {}
+	rows = frappe.db.sql(
+		f"""SELECT a.`{column}` AS `key`, SUM(l.input_tokens) input_tokens, SUM(l.output_tokens) output_tokens,
+			SUM(l.cost_inr) cost_inr, SUM(l.cost_usd) cost_usd
+		FROM (SELECT `{column}`, request_id FROM `tab{usage.AI_LOG}` WHERE {cond}) a
+		JOIN (SELECT request_id, SUM(input_tokens) input_tokens, SUM(output_tokens) output_tokens,
+				SUM(cost_inr) cost_inr, SUM(cost_usd) cost_usd
+			FROM `tab{LW_LOG}` WHERE IFNULL(request_id, '') != '' GROUP BY request_id) l
+			ON l.request_id = a.request_id
+		GROUP BY a.`{column}`""",
+		values,
+		as_dict=True,
+	)
+	return {(str(r.key) if r.key is not None else None): r for r in rows}
 
 
 @frappe.whitelist(methods=["GET"])
