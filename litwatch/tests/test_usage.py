@@ -125,6 +125,43 @@ class TestUsage(FrappeTestCase):
 		with self.assertRaises(frappe.ValidationError):
 			usage_api.get_ai_usage(group_by="nonsense")
 
+	def test_tokens_and_cost_from_litwatch_rows(self):
+		usage.record(
+			usage.AI_LOG,
+			{
+				"action": "draft",
+				"credits": 10,
+				"status": "Success",
+				"request_id": "rq-join-1",
+				"notice": "JOIN-N1",
+			},
+		)
+		for tokens in (100, 50):
+			frappe.get_doc(
+				{
+					"doctype": "Litwatch Usage Log",
+					"call_id": f"join-{tokens}",
+					"request_id": "rq-join-1",
+					"feature": "draft",
+					"model": "gpt-5.5",
+					"input_tokens": tokens,
+					"output_tokens": 10,
+					"cost_inr": 1.5,
+				}
+			).insert(ignore_permissions=True)
+		try:
+			row = usage_api.get_ai_usage_log(notice="JOIN-N1")["rows"][0]
+			self.assertEqual(
+				(150, 20, 3.0, 2, "gpt-5.5"),
+				(row["input_tokens"], row["output_tokens"], row["cost_inr"], row["ai_calls"], row["model"]),
+			)
+			grouped = usage_api.get_ai_usage(group_by="notice")
+			mine = next(r for r in grouped["rows"] if r["key"] == "JOIN-N1")
+			self.assertEqual((150, 3.0), (mine["input_tokens"], mine["cost_inr"]))
+		finally:
+			frappe.db.delete("Litwatch Usage Log", {"request_id": "rq-join-1"})
+			frappe.db.delete(usage.AI_LOG, {"request_id": "rq-join-1"})
+
 	def test_business_label_matches_integer_names(self):
 		# Business names are integers; grouped row keys are strings
 		with patch.object(usage_api.frappe, "get_all", return_value=[(34, "VCOLLAB ETIQUETTE")]):
