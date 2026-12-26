@@ -5,6 +5,7 @@ Two tenants, as in the review: an Individual (own Business A, GSTIN A) and a Con
 Business V (GSTIN V, "VCOLLAB"). A PDF of V's notice uploaded under Business A must not show to A."""
 
 import json
+import re
 
 import frappe
 from frappe.tests.utils import FrappeTestCase
@@ -480,6 +481,7 @@ class TestReferenceLookup(FrappeTestCase):
 		with self.assertRaises(frappe.ValidationError):
 			reference_lookup.promote_notice(no_gstin.name)
 		self.assertEqual(1, frappe.db.get_value("Notice", no_gstin.name, "is_temporary"))
+		frappe.db.set_value("Business", self.b, "short_name", None)  # e.g. a code removed by hand
 		t = frappe.get_doc(
 			{
 				"doctype": "Notice",
@@ -504,6 +506,36 @@ class TestReferenceLookup(FrappeTestCase):
 		b.save(ignore_permissions=True)
 		self.assertEqual("SECR2", b.short_name)  # upper-cased
 		frappe.db.set_value("Business", self.b, "short_name", None)
+
+	def test_short_name_patch_fixes_bad_codes(self):
+		from litwatch.patches import business_short_names
+
+		bad = frappe.get_doc({"doctype": "Business", "business_name": f"{PREFIX} Patch Bad"}).insert(
+			ignore_permissions=True
+		)
+		empty = frappe.get_doc({"doctype": "Business", "business_name": f"{PREFIX} Patch Empty"}).insert(
+			ignore_permissions=True
+		)
+		frappe.db.sql("UPDATE tabBusiness SET short_name = 'd' WHERE name = %s", bad.name)
+		frappe.db.sql("UPDATE tabBusiness SET short_name = NULL WHERE name = %s", empty.name)
+		business_short_names.execute()
+		codes = frappe.get_all("Business", pluck="short_name")
+		self.assertTrue(all(re.fullmatch(r"[A-Z0-9]{2,6}", c or "") for c in codes), codes)
+		self.assertEqual(len(codes), len(set(codes)))
+
+	def test_short_name_filled_from_the_name(self):
+		from litwatch.litwatch.doctype.business.business import suggest_short_name
+
+		self.assertEqual("SMT", suggest_short_name("Sri Murugan Textiles Private Limited"))
+		self.assertEqual("VCOLLA", suggest_short_name("VCOLLAB ETIQUETTE PRIVATE LIMITED"))
+		b = frappe.get_doc({"doctype": "Business", "business_name": f"{PREFIX} Auto Code"}).insert(
+			ignore_permissions=True
+		)
+		self.assertRegex(b.short_name, r"^[A-Z0-9]{2,6}$")
+		twin = frappe.get_doc({"doctype": "Business", "business_name": f"{PREFIX} Auto Code"}).insert(
+			ignore_permissions=True
+		)
+		self.assertNotEqual(b.short_name, twin.short_name)  # a number is added when taken
 
 	def test_discard_and_daily_cleanup(self):
 		t1, t2, t3 = self._temp({}), self._temp({}), self._temp({})

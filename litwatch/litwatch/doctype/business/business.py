@@ -7,6 +7,35 @@ import frappe
 from frappe import _
 
 SHORT_NAME_RE = re.compile(r"[A-Z0-9]{2,6}")
+NAME_NOISE = {"PRIVATE", "PVT", "LIMITED", "LTD", "LLP", "OPC", "THE", "AND", "OF", "CO", "COMPANY"}
+
+
+def suggest_short_name(business_name, exclude=None):
+	"""A free 2-6 character code from a business name: the initials of its words when there are 3 or
+	more (SRI MURUGAN TEXTILES -> SMT), else the first word plus initials (VCOLLAB ETIQUETTE ->
+	VCOLLA); a number is added when the code is taken (SMT2). Words like PRIVATE / LIMITED are skipped."""
+	words = [w for w in re.findall(r"[A-Z0-9]+", str(business_name or "").upper()) if w not in NAME_NOISE]
+	if not words:
+		words = ["BIZ"]
+	initials = "".join(w[0] for w in words)[:6]
+	base = initials if len(initials) >= 3 else (words[0] + "".join(w[0] for w in words[1:]))[:6]
+	base = base if len(base) >= 2 else (base + "X")[:6]
+
+	def free(code):
+		filters = {"short_name": code}
+		if exclude:
+			filters["name"] = ["!=", exclude]
+		return not frappe.db.exists("Business", filters)
+
+	if free(base):
+		return base
+	for n in range(2, 1000):
+		code = f"{base[: 6 - len(str(n))]}{n}"
+		if free(code):
+			return code
+	return base
+
+
 from frappe.model.document import Document
 
 
@@ -50,6 +79,8 @@ class Business(Document):
 		2 to 6 capital letters or digits, unique. Checked when it is set or changed, so a business
 		saved before this rule keeps saving until its code is edited."""
 		code = (self.short_name or "").strip().upper()
+		if not code:  # mandatory: self-registration, invites and imports get one from the name
+			code = suggest_short_name(self.business_name, exclude=self.name)
 		self.short_name = code or None
 		before = None if self.is_new() else self.get_doc_before_save()
 		changed = self.is_new() or not before or (before.short_name or "").strip().upper() != code
