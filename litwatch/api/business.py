@@ -76,10 +76,6 @@ def _gstin_row(doc):
 	return {"gstin": doc.name, "state": doc.state, "consent": doc.consent_status or "inactive"}
 
 
-def _initials(name):
-	return "".join(w[0].upper() for w in name.split() if w and w[0].isalnum()) or "BIZ"
-
-
 def resolve_firm_profile():
 	"""User default, else one already used by a business, else the first Firm Profile (or None)."""
 	firm_profile = frappe.defaults.get_user_default("firm_profile")
@@ -116,7 +112,6 @@ def new_business(name, pan=None, sector=None, first_gstin=None, address=None, po
 		{
 			"doctype": "Business",
 			"business_name": name,
-			"short_name": _initials(name),
 			"pan": str(pan).strip().upper() if pan else None,
 			"sector": str(sector).strip() if sector else None,
 			"status": "Active",
