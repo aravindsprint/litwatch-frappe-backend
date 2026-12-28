@@ -507,6 +507,34 @@ class TestReferenceLookup(FrappeTestCase):
 		self.assertEqual("SECR2", b.short_name)  # upper-cased
 		frappe.db.set_value("Business", self.b, "short_name", None)
 
+	def test_new_business_gets_a_valid_code(self):
+		# create_business and the clients API both go through new_business()
+		from litwatch.api.business import new_business
+
+		taken = None
+		if not frappe.db.exists("Business", {"short_name": "TS"}):
+			taken = frappe.get_doc(
+				{"doctype": "Business", "business_name": f"{PREFIX} TS", "short_name": "TS"}
+			)
+			taken.insert(ignore_permissions=True)
+		made = {}
+		try:
+			for label, name in (
+				("one word", "Infosys"),
+				("7+ words", "Alpha Beta Gamma Delta Epsilon Zeta Eta Theta"),
+				("initials taken", "Tata Steel"),
+			):
+				business, _gstins = new_business(name)  # returns the Business document
+				made[label] = (business.name, business.short_name)
+			for label, (_b, code) in made.items():
+				self.assertRegex(code or "", r"^[A-Z0-9]{2,6}$", label)
+			self.assertTrue(made["one word"][1].startswith("INFOS"))  # INFOSY, or INFOS2 when taken
+			self.assertNotEqual("TS", made["initials taken"][1])
+		finally:
+			frappe.db.delete("Business", {"name": ["in", [b for b, _c in made.values()] or ["__none__"]]})
+			if taken:
+				frappe.db.delete("Business", {"name": taken.name})
+
 	def test_short_name_patch_fixes_bad_codes(self):
 		from litwatch.patches import business_short_names
 
