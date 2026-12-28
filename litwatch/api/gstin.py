@@ -9,7 +9,7 @@ from datetime import datetime
 
 import frappe
 from frappe import _
-from frappe.utils import add_days, add_months, add_to_date, get_datetime, getdate, now_datetime, nowdate
+from frappe.utils import add_days, add_months, add_to_date, cint, get_datetime, getdate, now_datetime, nowdate
 
 from litwatch import scope
 from litwatch.api import gst_portal
@@ -528,11 +528,13 @@ def _sync_starter():
 
 def _start_sync(trigger="manual", triggered_by=None):
 	"""Remember when, how and by whom this sync started, for its GST Sync Log row."""
-	frappe.local.litwatch_sync = {
-		"started": time.monotonic(),
-		"trigger": trigger,
-		"by": triggered_by if triggered_by and frappe.db.exists("User", triggered_by) else _sync_starter(),
-	}
+	if trigger == "scheduled":
+		by = None  # nobody started it
+	elif triggered_by and frappe.db.exists("User", triggered_by):
+		by = triggered_by
+	else:
+		by = _sync_starter()
+	frappe.local.litwatch_sync = {"started": time.monotonic(), "trigger": trigger, "by": by}
 
 
 def _write_sync_log(gstin, seen, found, status, sync_run=None, error=None):
@@ -869,6 +871,94 @@ def run_all_gstin_sync():
 	frappe.db.commit()
 	frappe.local.response.http_status_code = 202
 	return {"runId": run_id, "gstinsQueued": len(gstins)}
+
+
+# ---------------------------------------------------------------------------
+# Automatic sync (scheduler, every hour)
+# ---------------------------------------------------------------------------
+def due_for_auto_sync(now=None):
+	"""GSTINs the automatic sync should pull now: active consent, consent not past its end date, and
+	not synced (by hand or automatically) within the last auto_sync_every_hours."""
+	now = get_datetime(now or now_datetime())
+	every = max(cint(frappe.db.get_single_value("Sync Settings", "auto_sync_every_hours")) or 1, 1)
+	# 10 minutes of slack, so an hourly schedule doesn't skip a GSTIN synced 59 minutes ago
+	recent = add_to_date(now, hours=-every, minutes=10)
+	gstins = frappe.get_all(
+		"GSTIN",
+		filters={"consent_status": "active"},
+		fields=["name", "valid_until"],
+		limit_page_length=0,
+	)
+	synced = set(
+		frappe.get_all(
+			"GST Sync Log",
+			filters={"sync_time": [">=", recent], "status": ["in", ["ok", "skipped"]]},
+			pluck="gstin",
+			limit_page_length=0,
+		)
+	)
+	today_d = getdate(now)
+	return [
+		g.name
+		for g in gstins
+		if g.name not in synced and (not g.valid_until or getdate(g.valid_until) >= today_d)
+	]
+
+
+def run_scheduled_sync():
+	"""Scheduler (hourly): queue a GST portal sync for every GSTIN that is due, as one Sync Run with
+	trigger "scheduled". Does nothing when Automatic sync is off, when the previous automatic run is
+	still going, or when the daily GST portal call cap is used up."""
+	settings = frappe.get_single("Sync Settings")
+	if not cint(settings.get("auto_sync_enabled")):
+		return None
+	now = now_datetime()
+	every = max(cint(settings.get("auto_sync_every_hours")) or 1, 1)
+	last = settings.get("auto_sync_last_run")
+	if last and get_datetime(last) > add_to_date(now, hours=-every, minutes=5):
+		return None
+	if frappe.db.exists(
+		"Sync Run",
+		{
+			"trigger": "scheduled",
+			"status": ["in", ["queued", "running"]],
+			"started_at": [">", add_to_date(now, hours=-2)],
+		},
+	):
+		return None  # the previous automatic run hasn't finished
+	cap = gst_portal.call_cap()
+	if cap and gst_portal.calls_used_today() >= cap:
+		return None
+
+	gstins = due_for_auto_sync(now)
+	frappe.db.set_single_value("Sync Settings", "auto_sync_last_run", now)
+	if not gstins:
+		frappe.db.commit()
+		return None
+	run_id = f"RUN-{frappe.generate_hash(length=8).upper()}"
+	frappe.get_doc(
+		{
+			"doctype": "Sync Run",
+			"run_id": run_id,
+			"trigger": "scheduled",
+			"gstins_queued": len(gstins),
+			"gstins_done": 0,
+			"started_at": now,
+			"status": "queued",
+		}
+	).insert(ignore_permissions=True)
+	for gstin in gstins:
+		frappe.enqueue(
+			"litwatch.api.gstin.run_sync_job",
+			queue="long",
+			timeout=600,
+			gstin=gstin,
+			run_id=run_id,
+			trigger="scheduled",
+			enqueue_after_commit=True,
+		)
+	frappe.db.commit()
+	return run_id
 
 
 # ---------------------------------------------------------------------------

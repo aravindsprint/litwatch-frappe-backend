@@ -20,7 +20,11 @@
   "notifications_section",
   "default_reminder_days",
   "consent_valid_days",
-  "consent_expiry_days"
+  "consent_expiry_days",
+  "auto_sync_section",
+  "auto_sync_enabled",
+  "auto_sync_every_hours",
+  "auto_sync_last_run"
  ],
  "fields": [
   {
@@ -117,13 +121,39 @@
    "fieldtype": "Int",
    "label": "Warn before consent expiry (days)",
    "default": "30"
+  },
+  {
+   "fieldname": "auto_sync_section",
+   "fieldtype": "Section Break",
+   "label": "Automatic sync"
+  },
+  {
+   "fieldname": "auto_sync_enabled",
+   "fieldtype": "Check",
+   "label": "Sync every GSTIN automatically",
+   "default": "1",
+   "description": "Every GSTIN with active consent is synced from the GST portal on this schedule (litwatch.api.gstin.run_scheduled_sync). Its rows show as trigger \"scheduled\" in the Portal Sync log"
+  },
+  {
+   "fieldname": "auto_sync_every_hours",
+   "fieldtype": "Int",
+   "label": "Every (hours)",
+   "default": "1",
+   "depends_on": "auto_sync_enabled",
+   "description": "1 = every hour. A GSTIN synced (by hand or automatically) within this time is skipped"
+  },
+  {
+   "fieldname": "auto_sync_last_run",
+   "fieldtype": "Datetime",
+   "label": "Last automatic sync",
+   "read_only": 1
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-11-25 22:30:00.000000",
+ "modified": "2026-12-28 20:00:00.000000",
  "modified_by": "Administrator",
  "module": "Litwatch",
  "name": "Sync Settings",

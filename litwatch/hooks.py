@@ -327,6 +327,9 @@ before_request = ["litwatch.usage.before_request"]
 after_request = ["litwatch.usage.after_request"]
 
 scheduler_events = {
+	# every hour: GST portal sync of every GSTIN with active consent (Sync Settings > Automatic sync
+	# decides whether, and how many hours apart)
+	"hourly_long": ["litwatch.api.gstin.run_scheduled_sync"],
 	"daily": [
 		"litwatch.usage.delete_old_api_calls",
 		# temporary uploads (reference lookup) not kept or merged within 7 days
