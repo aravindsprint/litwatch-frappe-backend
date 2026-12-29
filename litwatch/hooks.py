@@ -296,7 +296,13 @@ has_permission = {
 # ---------------------------------------------------------------------------
 doc_events = {
 	# a scoped request may delete only its own records (Administrator skips Frappe's own check)
-	"*": {"on_trash": "litwatch.scope.check_delete"},
+	"*": {
+		"on_trash": [
+			"litwatch.scope.check_delete",
+			# notifications that point at the deleted record lose the link (keep their text)
+			"litwatch.notifications.forget_deleted_reference",
+		]
+	},
 	"Notice": {
 		"after_insert": "litwatch.notification_events.notice_after_insert",
 		"on_update": "litwatch.notification_events.notice_on_update",

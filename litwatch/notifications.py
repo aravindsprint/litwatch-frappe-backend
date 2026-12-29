@@ -156,3 +156,16 @@ def notice_business(notice):
 
 def firm_profile_users(firm_profile):
 	return [u for u in frappe.get_all("Firm User", filters={"firm_profile": firm_profile}, pluck="user") if u]
+
+
+def forget_deleted_reference(doc, method=None):
+	"""doc_events "*" on_trash: notifications that point at a deleted record keep their text but lose
+	the link, so marking them read (which saves them) doesn't fail with "Could not find Reference
+	Name", and Frappe doesn't refuse the delete because a notification still links to it."""
+	if doc.doctype == "App Notification" or not frappe.db.table_exists("App Notification"):
+		return
+	frappe.db.sql(
+		"""UPDATE `tabApp Notification` SET reference_doctype = NULL, reference_name = NULL
+		WHERE reference_doctype = %s AND reference_name = %s""",
+		(doc.doctype, str(doc.name)),
+	)

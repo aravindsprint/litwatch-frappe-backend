@@ -38,3 +38,4 @@ litwatch.patches.gst_sync_log_trigger
 litwatch.patches.gst_sync_log_triggered_by
 litwatch.patches.notice_intake_followup
 litwatch.patches.auto_sync_on
+litwatch.patches.notification_dangling_references
