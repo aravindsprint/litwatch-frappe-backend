@@ -74,13 +74,14 @@
    "fieldname": "reference_name",
    "fieldtype": "Dynamic Link",
    "label": "Reference Name",
-   "options": "reference_doctype"
+   "options": "reference_doctype",
+   "search_index": 1
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-10-14 19:00:00.000000",
+ "modified": "2026-12-29 18:30:00.000000",
  "modified_by": "Administrator",
  "module": "Litwatch",
  "name": "App Notification",
