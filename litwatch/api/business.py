@@ -92,8 +92,11 @@ def onboarding_stages():
 	return [o for o in options.split("\n") if o]
 
 
-def new_business(name, pan=None, sector=None, first_gstin=None, address=None, portal_user_id=None):
+def new_business(
+	name, pan=None, sector=None, first_gstin=None, address=None, portal_user_id=None, short_name=None
+):
 	"""Create a Business (with onboarding defaults) and optionally its first GSTIN.
+	short_name is the code the user typed; left empty, one is made from the name.
 	Returns (business, [gstin rows])."""
 	from frappe.utils import nowdate
 
@@ -112,6 +115,7 @@ def new_business(name, pan=None, sector=None, first_gstin=None, address=None, po
 		{
 			"doctype": "Business",
 			"business_name": name,
+			"short_name": str(short_name).strip().upper() if short_name else None,
 			"pan": str(pan).strip().upper() if pan else None,
 			"sector": str(sector).strip() if sector else None,
 			"status": "Active",
@@ -131,8 +135,11 @@ def new_business(name, pan=None, sector=None, first_gstin=None, address=None, po
 # POST litwatch.api.business.create_business
 # ---------------------------------------------------------------------------
 @frappe.whitelist(methods=["POST"])
-def create_business(name=None, pan=None, sector=None, firstGstin=None, address=None, portalUserId=None):
-	"""Create a Business and, optionally, its first GSTIN. Returns HTTP 201."""
+def create_business(
+	name=None, pan=None, sector=None, firstGstin=None, address=None, portalUserId=None, shortName=None
+):
+	"""Create a Business and, optionally, its first GSTIN. shortName: optional 2-6 letters or digits,
+	unique (made from the name when empty). Returns HTTP 201."""
 	p = _params()
 	name = str(name or p.get("name") or p.get("businessName") or "").strip()
 	pan = pan or p.get("pan")
@@ -140,14 +147,16 @@ def create_business(name=None, pan=None, sector=None, firstGstin=None, address=N
 	firstGstin = firstGstin or p.get("firstGstin") or p.get("gstin")
 	address = address or p.get("address")
 	portalUserId = portalUserId or p.get("portalUserId")
+	shortName = shortName or p.get("shortName") or p.get("short_name")
 
-	business, gstins = new_business(name, pan, sector, firstGstin, address, portalUserId)
+	business, gstins = new_business(name, pan, sector, firstGstin, address, portalUserId, shortName)
 
 	frappe.db.commit()
 	frappe.local.response.http_status_code = 201
 	return {
 		"businessId": str(business.name),
 		"name": business.business_name,
+		"shortName": business.short_name,
 		"approval": business.approval_status or "Approved",
 		"notices": 0,
 		"gstins": gstins,
@@ -212,7 +221,16 @@ def get_businesses():
 	businesses = frappe.get_all(
 		"Business",
 		filters={"name": ["in", allowed]} if allowed is not None else None,
-		fields=["name", "business_name", "pan", "sector", "status", "approval_status", "approval_note"],
+		fields=[
+			"name",
+			"business_name",
+			"short_name",
+			"pan",
+			"sector",
+			"status",
+			"approval_status",
+			"approval_note",
+		],
 		order_by="name asc",
 		limit_page_length=0,
 	)
@@ -250,6 +268,7 @@ def get_businesses():
 		{
 			"businessId": str(b.name),
 			"name": b.business_name,
+			"shortName": b.short_name,
 			"pan": b.pan,
 			"sector": b.sector,
 			"status": b.status,

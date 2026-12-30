@@ -104,3 +104,12 @@ class TestAutoSync(FrappeTestCase):
 			limit=1,
 		)[0]
 		self.assertEqual(("scheduled", None), (row.trigger, row.triggered_by))
+
+	def test_runs_once_a_day_at_8_10(self):
+		from litwatch import hooks
+
+		events = hooks.scheduler_events
+		self.assertIn("litwatch.api.gstin.run_scheduled_sync", events["cron"]["10 8 * * *"])
+		for key, methods in events.items():
+			if key != "cron":
+				self.assertNotIn("litwatch.api.gstin.run_scheduled_sync", methods, key)

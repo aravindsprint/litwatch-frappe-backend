@@ -535,6 +535,36 @@ class TestReferenceLookup(FrappeTestCase):
 			if taken:
 				frappe.db.delete("Business", {"name": taken.name})
 
+	def test_short_name_typed_by_the_user(self):
+		# the frontend sends shortName on create, checks it while typing and can change it later
+		from litwatch.api import clients
+
+		made = []
+		try:
+			business, _g = clients.new_business(f"{PREFIX} Typed Code", short_name="tyc9")
+			made.append(business.name)
+			self.assertEqual("TYC9", business.short_name)
+			with self.assertRaises(frappe.ValidationError):  # taken
+				clients.new_business(f"{PREFIX} Typed Code 2", short_name="TYC9")
+			with self.assertRaises(frappe.ValidationError):  # bad format
+				clients.new_business(f"{PREFIX} Typed Code 3", short_name="T")
+
+			r = clients.check_short_name(shortName="tyc9", name="Typed Code Two")
+			self.assertEqual((True, False), (r["valid"], r["available"]))
+			self.assertTrue(r["suggestion"])
+			r = clients.check_short_name(shortName="TYC9", clientKey=str(business.name))
+			self.assertTrue(r["available"])  # its own code
+			r = clients.check_short_name(shortName="toolong7")
+			self.assertEqual((False, False), (r["valid"], r["available"]))
+
+			out = clients.update_short_name(clientKey=str(business.name), shortName="tyc8")
+			self.assertEqual("TYC8", out["shortName"])
+			self.assertEqual("TYC8", frappe.db.get_value("Business", business.name, "short_name"))
+			with self.assertRaises(frappe.ValidationError):
+				clients.update_short_name(clientKey=str(business.name), shortName="SECRL")  # taken
+		finally:
+			frappe.db.delete("Business", {"name": ["in", made or ["__none__"]]})
+
 	def test_short_name_patch_fixes_bad_codes(self):
 		from litwatch.patches import business_short_names
 

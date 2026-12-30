@@ -132,15 +132,15 @@
    "fieldtype": "Check",
    "label": "Sync every GSTIN automatically",
    "default": "1",
-   "description": "Every GSTIN with active consent is synced from the GST portal on this schedule (litwatch.api.gstin.run_scheduled_sync). Its rows show as trigger \"scheduled\" in the Portal Sync log"
+   "description": "Every GSTIN with active consent is synced from the GST portal once a day at 08:10 (litwatch.api.gstin.run_scheduled_sync). Its rows show as trigger \"scheduled\" in the Portal Sync log"
   },
   {
    "fieldname": "auto_sync_every_hours",
    "fieldtype": "Int",
-   "label": "Every (hours)",
+   "label": "Skip a GSTIN synced in the last (hours)",
    "default": "1",
    "depends_on": "auto_sync_enabled",
-   "description": "1 = every hour. A GSTIN synced (by hand or automatically) within this time is skipped"
+   "description": "A GSTIN synced (by hand or automatically) within this many hours before 08:10 is not synced again"
   },
   {
    "fieldname": "auto_sync_last_run",
@@ -153,7 +153,7 @@
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-12-28 20:00:00.000000",
+ "modified": "2026-12-30 22:30:00.000000",
  "modified_by": "Administrator",
  "module": "Litwatch",
  "name": "Sync Settings",

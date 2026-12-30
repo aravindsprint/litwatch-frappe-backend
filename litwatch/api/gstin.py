@@ -874,14 +874,14 @@ def run_all_gstin_sync():
 
 
 # ---------------------------------------------------------------------------
-# Automatic sync (scheduler, every hour)
+# Automatic sync (scheduler, 08:10 every day)
 # ---------------------------------------------------------------------------
 def due_for_auto_sync(now=None):
 	"""GSTINs the automatic sync should pull now: active consent, consent not past its end date, and
 	not synced (by hand or automatically) within the last auto_sync_every_hours."""
 	now = get_datetime(now or now_datetime())
 	every = max(cint(frappe.db.get_single_value("Sync Settings", "auto_sync_every_hours")) or 1, 1)
-	# 10 minutes of slack, so an hourly schedule doesn't skip a GSTIN synced 59 minutes ago
+	# 10 minutes of slack, so a GSTIN synced 59 minutes ago isn't skipped when the setting is 1 hour
 	recent = add_to_date(now, hours=-every, minutes=10)
 	gstins = frappe.get_all(
 		"GSTIN",
@@ -906,7 +906,7 @@ def due_for_auto_sync(now=None):
 
 
 def run_scheduled_sync():
-	"""Scheduler (hourly): queue a GST portal sync for every GSTIN that is due, as one Sync Run with
+	"""Scheduler (08:10 every day, hooks.py): queue a GST portal sync for every GSTIN that is due, as one Sync Run with
 	trigger "scheduled". Does nothing when Automatic sync is off, when the previous automatic run is
 	still going, or when the daily GST portal call cap is used up."""
 	settings = frappe.get_single("Sync Settings")

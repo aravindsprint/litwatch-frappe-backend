@@ -157,23 +157,28 @@ def get_clients(gstUser=None):
 # POST litwatch.api.clients.create_client
 # ---------------------------------------------------------------------------
 @frappe.whitelist(methods=["POST"])
-def create_client(name=None, pan=None, sector=None, firstGstin=None):
+def create_client(name=None, pan=None, sector=None, firstGstin=None, shortName=None):
 	"""Creates a Business (and its first GSTIN). Same as business.create_business,
-	in the client response shape. Returns HTTP 201."""
+	in the client response shape. shortName: optional code the user typed (2-6 letters or
+	digits, unique); made from the name when empty. Returns HTTP 201."""
 	sources = _request_params()
 	name = name or _pick(sources, "name")
 	pan = pan or _pick(sources, "pan")
 	sector = sector or _pick(sources, "sector")
 	firstGstin = firstGstin or _pick(sources, "firstGstin", "gstin")
 	portal_user_id = _pick(sources, "portalUserId")
+	shortName = shortName or _pick(sources, "shortName", "short_name")
 
-	business, gstins = new_business(name, pan, sector, firstGstin, portal_user_id=portal_user_id)
+	business, gstins = new_business(
+		name, pan, sector, firstGstin, portal_user_id=portal_user_id, short_name=shortName
+	)
 	frappe.db.commit()
 
 	frappe.local.response.http_status_code = 201
 	return {
 		"key": str(business.name),
 		"name": business.business_name,
+		"shortName": business.short_name,
 		"notices": 0,
 		"registrations": gstins,
 	}
@@ -294,3 +299,68 @@ def update_client_pipeline_stage(id=None, stage=None):
 	frappe.local.response.update({"name": frappe.db.get_value("Business", business_id, "business_name"), "stage": stage})
 	frappe.local.response.http_status_code = 200
 	return
+
+
+# ---------------------------------------------------------------------------
+# GET litwatch.api.clients.check_short_name
+# ---------------------------------------------------------------------------
+@frappe.whitelist(methods=["GET"])
+def check_short_name(shortName=None, name=None, clientKey=None):
+	"""For the short-code box, as the user types. Returns
+	{ "shortName": "VCLB", "valid": true, "available": true, "message": null, "suggestion": "VCLB" }.
+	shortName: the typed code (may be empty). name: the business name, for the suggestion.
+	clientKey: the client being edited, so its own code counts as available."""
+	from litwatch.litwatch.doctype.business.business import SHORT_NAME_RE, suggest_short_name
+
+	sources = _request_params()
+	code = str(shortName or _pick(sources, "shortName", "short_name") or "").strip().upper()
+	name = name or _pick(sources, "name", "businessName")
+	clientKey = clientKey or _pick(sources, "clientKey", "key", "businessId")
+	exclude = _resolve_business(clientKey) if clientKey else None
+	if not name and exclude:
+		name = frappe.db.get_value("Business", exclude, "business_name")
+
+	valid = bool(SHORT_NAME_RE.fullmatch(code))
+	other = None
+	if valid:
+		filters = {"short_name": code}
+		if exclude:
+			filters["name"] = ["!=", exclude]
+		other = frappe.db.get_value("Business", filters, "name")
+	message = None
+	if not code:
+		message = _("Enter a short code, or leave it empty to use the suggestion")
+	elif not valid:
+		message = _("Use 2 to 6 capital letters or digits, like VCLB")
+	elif other:
+		message = _("{0} is already used by another client").format(code)
+	return {
+		"shortName": code or None,
+		"valid": valid,
+		"available": valid and not other,
+		"message": message,
+		"suggestion": suggest_short_name(name, exclude=exclude) if name else None,
+	}
+
+
+# ---------------------------------------------------------------------------
+# PATCH litwatch.api.clients.update_short_name
+# ---------------------------------------------------------------------------
+@frappe.whitelist(methods=["PATCH", "POST"])
+def update_short_name(clientKey=None, shortName=None):
+	"""Changes a client's short code. Returns { "key": ..., "name": ..., "shortName": ... }.
+	Notices already named keep their names; new case names use the new code."""
+	sources = _request_params()
+	clientKey = clientKey or _pick(sources, "clientKey", "key", "id", "businessId")
+	shortName = shortName or _pick(sources, "shortName", "short_name")
+	if not clientKey:
+		frappe.throw(_("clientKey is required"))
+	code = str(shortName or "").strip().upper()
+	if not code:
+		frappe.throw(_("shortName is required"))
+
+	business = frappe.get_doc("Business", _resolve_business(clientKey))
+	business.short_name = code
+	business.save(ignore_permissions=True)
+	frappe.db.commit()
+	return {"key": str(business.name), "name": business.business_name, "shortName": business.short_name}
