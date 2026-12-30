@@ -14,8 +14,13 @@ and returns the AI Layer's answer. Port 8001 never has to be exposed to the inte
       "query": {"lang": "en"}            # optional extra query params
     }
 
-Response: the AI Layer's JSON as "message" (HTTP status passed through), its text as
-{"text": ...}, or a file (PDF, image) as a download.
+Response: the AI Layer's JSON as "message" (HTTP status passed through, e.g. 202 with a job_id for a
+call sent with "background": true in its payload), its text as {"text": ...}, or a file (PDF, image) as
+a download.
+
+Background jobs: GET jobs/<job_id> and jobs/ with payload {"reference_id": "<Notice ID>"} read a job's
+state from Litwatch. Always allowed, free, not logged, and limited to Notices the caller may see. Live
+progress arrives through litwatch.api.jobs (realtime event "litwatch_job", or get_progress).
 
 Every call is written to the AI Usage Log with its action and credits (litwatch/usage.py,
 rates in AI Settings > Credit rates); X-Request-Id lets the AI Layer add model and tokens to that row
@@ -77,9 +82,27 @@ def _clean_path(path):
 	if any(part in ("..", ".") for part in path.split("/")):
 		frappe.throw(_("Invalid AI path: {0}").format(path))
 	allowed = _conf("ai_layer_allowed_paths") or []
-	if allowed and not any(path.startswith(str(p).lstrip("/")) for p in allowed):
+	if allowed and not _is_job_status(path) and not any(path.startswith(str(p).lstrip("/")) for p in allowed):
 		frappe.throw(_("AI path {0} is not allowed").format(path), frappe.PermissionError)
 	return path
+
+
+def _is_job_status(path):
+	"""GET jobs/<job_id> and jobs/?reference_id=...: Litwatch background job status. Always allowed, never
+	charged or written to the AI Usage Log (the screen may ask every few seconds)."""
+	return path == "jobs" or path.startswith("jobs/")
+
+
+def _check_job_scope(path, params):
+	"""A job's status only for a Notice the caller may see (litwatch/api/jobs.py)."""
+	from litwatch.api import jobs
+
+	reference_id = (params or {}).get("reference_id")
+	job_id = path.split("/", 1)[1].strip("/") if "/" in path else ""
+	if not reference_id and job_id:
+		reference_id = jobs.job_reference(job_id)
+	if reference_id:
+		jobs.check_notice_in_scope(str(reference_id))
 
 
 def _json_arg(value, name):
@@ -149,6 +172,12 @@ def proxy(path=None, method=None, payload=None, query=None):
 	else:
 		json_body = payload if payload is not None else {}
 
+	job_status = _is_job_status(path)
+	if job_status:
+		if method != "GET":
+			frappe.throw(_("Job status is read with GET"))
+		_check_job_scope(path, params)
+
 	base = str(_conf("ai_layer_url", DEFAULT_URL)).rstrip("/")
 	url = f"{base}/{path}"
 	timeout = float(_conf("ai_layer_timeout", DEFAULT_TIMEOUT))
@@ -156,7 +185,9 @@ def proxy(path=None, method=None, payload=None, query=None):
 	started = time.monotonic()
 
 	def track(status, http_status=None, error=None):
-		# one AI Usage Log row per call, with its credits (litwatch/usage.py)
+		# one AI Usage Log row per call, with its credits (litwatch/usage.py); not for job status reads
+		if job_status:
+			return
 		usage.record_ai(path, method, status, http_status=http_status,
 		                duration_ms=int((time.monotonic() - started) * 1000), payload=payload, query=query,
 		                request_id=headers.get("X-Request-Id"), error=error)
