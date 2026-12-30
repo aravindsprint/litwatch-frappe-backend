@@ -3,8 +3,9 @@
 Client Secret (Adaequare Settings form).
 
 Show a user's API secret again on the User form (Frappe shows it only once, right after
-Generate Keys). The secret is stored encrypted, so it can be read back. Only System Managers
-and the user themselves get it."""
+Generate Keys). Up to Frappe 15.132 the secret is stored encrypted, so it can be read back; from
+15.133 Frappe keeps only a hash, so only the API key is returned (secret_viewable: false) and a new
+secret has to be generated to see one. Only System Managers and the user themselves get it."""
 
 import frappe
 from frappe.utils.password import get_decrypted_password
@@ -19,8 +20,19 @@ def get_api_secret(user=None):
 	api_key = frappe.db.get_value("User", user, "api_key")
 	if not api_key:
 		return {}
+	if secret_is_hashed():
+		# Frappe 15.133+ keeps only a hash of the secret: it is shown once, by Generate Keys
+		return {"api_key": api_key, "api_secret": None, "secret_viewable": False}
 	secret = get_decrypted_password("User", user, "api_secret", raise_exception=False)
-	return {"api_key": api_key, "api_secret": secret} if secret else {}
+	return {"api_key": api_key, "api_secret": secret, "secret_viewable": True} if secret else {}
+
+
+def secret_is_hashed():
+	"""Frappe 15.133.0 (27 Dec 2026, "store the API secret of a user as a hash") stores a user's API
+	secret as an HMAC hash, so it can't be read back; older versions encrypt it."""
+	from frappe.utils import password
+
+	return hasattr(password, "check_api_secret")
 
 
 @frappe.whitelist(methods=["GET", "POST"])

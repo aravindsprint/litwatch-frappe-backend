@@ -1,5 +1,6 @@
 // API secret on the User form (Settings > API Access): eye icon in the field to show / hide it.
-// Frappe itself shows it only once, right after Generate Keys.
+// Frappe itself shows it only once, right after Generate Keys. From Frappe 15.133 only a hash is kept,
+// so the eye explains that a new secret has to be generated.
 frappe.ui.form.on("User", {
 	refresh(frm) {
 		litwatch_show_api_secret(frm);
@@ -51,6 +52,14 @@ function litwatch_secret_eye(frm, fieldname, spec) {
 		if (!shown) {
 			if (secret === null) {
 				const r = await frappe.call({ method: spec.method, args: spec.args });
+				if (r.message && r.message.secret_viewable === false) {
+					// Frappe 15.133+ keeps only a hash of a user's API secret
+					frappe.show_alert({
+						message: __("The API secret can't be shown again: Frappe keeps only a hash of it. Use Generate Keys for a new one."),
+						indicator: "orange",
+					}, 8);
+					return;
+				}
 				secret = (r.message && r.message[spec.key]) || "";
 			}
 			if (!secret) {
